@@ -1,0 +1,782 @@
+#!/usr/bin/env python3
+"""Glyde Music: the songs in your Music folder, played with the dash's lights moving to them.
+
+  glyde-music [SONG or FOLDER...]
+
+Space: play/pause. Ctrl+Right/Left: next/before. Ctrl+F: find. The media keys and other
+programs reach it over MPRIS (org.mpris.MediaPlayer2.glyde_music).
+Needs GStreamer's plugins: gst-plugins-base and gst-plugins-good (gst-libav for more kinds).
+"""
+import json
+import os
+import random
+import re
+import sys
+import threading
+import warnings
+
+sys.path[:0] = [os.path.join(os.path.dirname(os.path.realpath(__file__)), ".."), "/usr/local/lib/glyde"]
+import glyde_ui as ui  # noqa: E402
+import gi  # noqa: E402
+
+warnings.filterwarnings("ignore", category=DeprecationWarning)
+gi.require_version("Gst", "1.0")
+gi.require_version("GstPbutils", "1.0")
+gi.require_version("Gsk", "4.0")
+gi.require_version("Graphene", "1.0")
+gi.require_version("GdkPixbuf", "2.0")
+from gi.repository import Adw, Gdk, GdkPixbuf, Gio, GLib, GObject, Graphene, Gsk, Gst, GstPbutils, Gtk, Pango  # noqa: E402
+
+APP_ID = "os.glyde.Music"
+EXTS = {".mp3", ".flac", ".ogg", ".oga", ".opus", ".m4a", ".aac", ".wav", ".wma", ".aiff", ".ape", ".mka", ".webm"}
+COVERS = ("cover.jpg", "cover.png", "folder.jpg", "folder.png", "front.jpg", "front.png", "album.jpg", "album.png")
+BANDS = 14
+
+MPRIS_XML = """
+<node>
+  <interface name="org.mpris.MediaPlayer2">
+    <method name="Raise"/><method name="Quit"/>
+    <property name="CanQuit" type="b" access="read"/><property name="CanRaise" type="b" access="read"/>
+    <property name="HasTrackList" type="b" access="read"/><property name="Identity" type="s" access="read"/>
+    <property name="DesktopEntry" type="s" access="read"/>
+    <property name="SupportedUriSchemes" type="as" access="read"/><property name="SupportedMimeTypes" type="as" access="read"/>
+  </interface>
+  <interface name="org.mpris.MediaPlayer2.Player">
+    <method name="Next"/><method name="Previous"/><method name="Pause"/><method name="PlayPause"/>
+    <method name="Stop"/><method name="Play"/>
+    <method name="Seek"><arg direction="in" name="Offset" type="x"/></method>
+    <method name="SetPosition"><arg direction="in" name="TrackId" type="o"/><arg direction="in" name="Position" type="x"/></method>
+    <method name="OpenUri"><arg direction="in" name="Uri" type="s"/></method>
+    <signal name="Seeked"><arg name="Position" type="x"/></signal>
+    <property name="PlaybackStatus" type="s" access="read"/>
+    <property name="LoopStatus" type="s" access="readwrite"/>
+    <property name="Rate" type="d" access="readwrite"/>
+    <property name="Shuffle" type="b" access="readwrite"/>
+    <property name="Metadata" type="a{sv}" access="read"/>
+    <property name="Volume" type="d" access="readwrite"/>
+    <property name="Position" type="x" access="read"/>
+    <property name="MinimumRate" type="d" access="read"/><property name="MaximumRate" type="d" access="read"/>
+    <property name="CanGoNext" type="b" access="read"/><property name="CanGoPrevious" type="b" access="read"/>
+    <property name="CanPlay" type="b" access="read"/><property name="CanPause" type="b" access="read"/>
+    <property name="CanSeek" type="b" access="read"/><property name="CanControl" type="b" access="read"/>
+  </interface>
+</node>
+"""
+
+
+def music_dir():
+    return GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_MUSIC) or os.path.join(GLib.get_home_dir(), "Music")
+
+
+def fmt(ns):
+    s = max(0, int(ns // Gst.SECOND)) if ns and ns > 0 else 0
+    return f"{s // 3600}:{s // 60 % 60:02d}:{s % 60:02d}" if s >= 3600 else f"{s // 60}:{s % 60:02d}"
+
+
+class Song(GObject.Object):
+    __gtype_name__ = "GlydeSong"
+
+    def __init__(self, path, title="", artist="", album="", track=0, length=0):
+        super().__init__()
+        self.path, self.title, self.artist, self.album, self.track, self.length = path, title, artist, album, track, length
+        if not self.title:
+            stem = os.path.splitext(os.path.basename(path))[0]
+            self.title = stem.lstrip("0123456789 .-_") or stem
+        if not self.album:
+            self.album = os.path.basename(os.path.dirname(path))
+
+    def key(self):
+        return (self.artist.casefold(), self.album.casefold(), self.track or 999, self.title.casefold())
+
+    def as_dict(self):
+        return dict(title=self.title, artist=self.artist, album=self.album, track=self.track, length=self.length)
+
+
+class Lights(Gtk.Widget):
+    """The music's bands, as rows of lights like the dash's."""
+    __gtype_name__ = "GlydeLights"
+
+    def __init__(self, accent):
+        super().__init__()
+        self.levels = [0.0] * BANDS
+        self.accent = ui.rgba(accent)
+        self.off = ui.rgba("#26262d")
+        self.set_size_request(BANDS * 9, 34)
+
+    def set(self, levels):
+        # quick to rise, slower to fall
+        self.levels = [max(n, o * 0.82) for n, o in zip(levels, self.levels)]
+        self.queue_draw()
+
+    def fade(self):
+        self.levels = [o * 0.7 for o in self.levels]
+        self.queue_draw()
+
+    def do_snapshot(self, s):
+        w, h = self.get_width(), self.get_height()
+        cols, rows = BANDS, 6
+        cw, rh = w / cols, h / rows
+        for c, lv in enumerate(self.levels):
+            lit = round(lv * rows)
+            for r in range(rows):
+                on = (rows - 1 - r) < lit
+                rr = Gsk.RoundedRect()
+                rr.init_from_rect(Graphene.Rect().init(c * cw + 1, r * rh + 1, cw - 2, rh - 2), 1.5)
+                s.push_rounded_clip(rr)
+                s.append_color(self.accent if on else self.off, Graphene.Rect().init(c * cw, r * rh, cw, rh))
+                s.pop()
+
+
+class Window(Adw.ApplicationWindow):
+    def __init__(self, app):
+        super().__init__(application=app, title="Music")
+        self.app = app
+        self.add_css_class("glyde")
+        self.set_default_size(1100, 720)
+
+        self.store = Gio.ListStore(item_type=Song)
+        self.filter = Gtk.CustomFilter.new(self.keep)
+        self.filtered = Gtk.FilterListModel(model=self.store, filter=self.filter)
+        self.sel = Gtk.SingleSelection(model=self.filtered, autoselect=False)
+        self.artist = None
+        self.marks = set()  # the play marks' cells
+
+        # the side: artists
+        self.artists = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE, css_classes=["navigation-sidebar"])
+        self.artists.connect("row-selected", self.on_artist)
+        side_sc = Gtk.ScrolledWindow(child=self.artists, hscrollbar_policy=Gtk.PolicyType.NEVER, vexpand=True)
+        side = Adw.ToolbarView(css_classes=["side"])
+        shb = Adw.HeaderBar(show_end_title_buttons=False)
+        brand = Gtk.Label(label="GLYDE  MUSIC", css_classes=["brand-small"])
+        shb.set_title_widget(brand)
+        side.add_top_bar(shb)
+        side.set_content(side_sc)
+
+        # the songs
+        cv = Gtk.ColumnView(model=self.sel, css_classes=["songs"], show_column_separators=False)
+        cv.connect("activate", lambda v, pos: app.play_list([self.filtered.get_item(i) for i in range(self.filtered.get_n_items())], pos))
+        for title, getter, expand, width in [("", None, False, 34), ("Title", lambda s: s.title, True, 0),
+                                             ("Artist", lambda s: s.artist, True, 0), ("Album", lambda s: s.album, True, 0),
+                                             ("Time", lambda s: fmt(s.length), False, 70)]:
+            f = Gtk.SignalListItemFactory()
+            f.connect("setup", self.cell_setup, title)
+            f.connect("bind", self.cell_bind, getter)
+            col = Gtk.ColumnViewColumn(title=title.upper(), factory=f, expand=expand, resizable=bool(title))
+            if width:
+                col.set_fixed_width(width)
+            cv.append_column(col)
+        self.cv = cv
+        songs_sc = Gtk.ScrolledWindow(child=cv, vexpand=True)
+        self.empty = Adw.StatusPage(icon_name="folder-music-symbolic", title="No music yet",
+                                    description=f"Put songs in {music_dir().replace(GLib.get_home_dir(), '~', 1)}, or drop them here")
+        self.missing = Adw.StatusPage(icon_name="dialog-warning-symbolic", title="Music can't play yet",
+                                      description="GStreamer's plugins are missing:\nsudo pacman -S gst-plugins-base gst-plugins-good gst-libav")
+        self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE)
+        self.stack.add_named(songs_sc, "songs")
+        self.stack.add_named(self.empty, "empty")
+        self.stack.add_named(self.missing, "missing")
+        self.scanning = Gtk.Label(css_classes=["dim"], visible=False)
+
+        hb = Adw.HeaderBar()
+        self.search = Gtk.SearchEntry(placeholder_text="Find a song, an artist, an album", hexpand=True)
+        self.search.connect("search-changed", lambda e: self.refilter())
+        sb = Gtk.SearchBar(child=Adw.Clamp(child=self.search, maximum_size=560), key_capture_widget=self)
+        sb.connect_entry(self.search)
+        find = Gtk.ToggleButton(icon_name="system-search-symbolic", tooltip_text="Find (Ctrl+F)")
+        find.bind_property("active", sb, "search-mode-enabled", GObject.BindingFlags.BIDIRECTIONAL)
+        hb.pack_end(find)
+        self.find_btn = find
+        hb.pack_end(Gtk.Button(icon_name="view-refresh-symbolic", tooltip_text="Look for new music", action_name="app.rescan"))
+        hb.pack_start(self.scanning)
+
+        # now playing, along the bottom
+        self.cover = Gtk.Picture(content_fit=Gtk.ContentFit.COVER, css_classes=["cover"])
+        self.cover.set_size_request(56, 56)
+        self.np_title = Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.END, css_classes=["np-title"])
+        self.np_sub = Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.END, css_classes=["dim"])
+        names = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER)
+        names.append(self.np_title)
+        names.append(self.np_sub)
+        names.set_size_request(220, -1)
+        left = Gtk.Box(spacing=12)
+        left.append(self.cover)
+        left.append(names)
+
+        self.shuffle_b = Gtk.ToggleButton(icon_name="media-playlist-shuffle-symbolic", tooltip_text="Shuffle", css_classes=["flat"])
+        self.shuffle_b.connect("toggled", lambda b: app.set_shuffle(b.get_active()))
+        prev_b = Gtk.Button(icon_name="media-skip-backward-symbolic", tooltip_text="Before (Ctrl+Left)", action_name="app.prev", css_classes=["flat", "circular"])
+        self.play_b = Gtk.Button(icon_name="media-playback-start-symbolic", tooltip_text="Play (Space)", action_name="app.playpause", css_classes=["circular", "play"])
+        next_b = Gtk.Button(icon_name="media-skip-forward-symbolic", tooltip_text="Next (Ctrl+Right)", action_name="app.next", css_classes=["flat", "circular"])
+        self.repeat_b = Gtk.ToggleButton(icon_name="media-playlist-repeat-symbolic", tooltip_text="Again from the start at the end", css_classes=["flat"])
+        self.repeat_b.connect("toggled", lambda b: app.set_repeat(b.get_active()))
+        buttons = Gtk.Box(spacing=6, halign=Gtk.Align.CENTER)
+        for b in (self.shuffle_b, prev_b, self.play_b, next_b, self.repeat_b):
+            buttons.append(b)
+        self.pos_l = Gtk.Label(label="0:00", css_classes=["dim", "numeric"])
+        self.len_l = Gtk.Label(label="0:00", css_classes=["dim", "numeric"])
+        self.seek = Gtk.Scale(orientation=Gtk.Orientation.HORIZONTAL, hexpand=True, draw_value=False, css_classes=["seek"])
+        self.seek.set_range(0, 1)
+        self.seek.connect("change-value", self.on_seek)
+        seekrow = Gtk.Box(spacing=10)
+        seekrow.append(self.pos_l)
+        seekrow.append(self.seek)
+        seekrow.append(self.len_l)
+        mid = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, hexpand=True)
+        mid.append(buttons)
+        mid.append(seekrow)
+        self.lights = Lights(app.accent)
+        vol = Gtk.Scale(orientation=Gtk.Orientation.HORIZONTAL, draw_value=False, css_classes=["vol"])
+        vol.set_range(0, 1)
+        vol.set_value(app.volume)
+        vol.set_size_request(110, -1)
+        vol.connect("value-changed", lambda s: app.set_volume(s.get_value()))
+        self.vol = vol
+        right = Gtk.Box(spacing=12, valign=Gtk.Align.CENTER)
+        right.append(self.lights)
+        right.append(Gtk.Image.new_from_icon_name("audio-volume-high-symbolic"))
+        right.append(vol)
+        bar = Gtk.Box(spacing=24, css_classes=["nowplaying"])
+        bar.append(left)
+        bar.append(mid)
+        bar.append(right)
+
+        main = Adw.ToolbarView(css_classes=["main"])
+        main.add_top_bar(hb)
+        main.add_top_bar(sb)
+        self.toasts = Adw.ToastOverlay(child=self.stack)
+        main.set_content(self.toasts)
+        split = Adw.OverlaySplitView(sidebar=side, content=main, min_sidebar_width=200, max_sidebar_width=260)
+        bp = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-width: 720sp"))
+        bp.add_setter(split, "collapsed", True)
+        self.add_breakpoint(bp)
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        split.set_vexpand(True)
+        outer.append(split)
+        outer.append(bar)
+        self.set_content(outer)
+
+        dt = Gtk.DropTarget.new(Gdk.FileList, Gdk.DragAction.COPY)
+        dt.connect("drop", lambda t, v, x, y: app.open_paths([f.get_path() for f in v.get_files()]) or True)
+        self.add_controller(dt)
+        keys = Gtk.EventControllerKey()
+        keys.connect("key-pressed", self.on_key)
+        self.add_controller(keys)
+        self.connect("close-request", lambda *a: app.window_closed())
+
+    # songs
+    def cell_setup(self, f, li, title):
+        if not title:
+            im = Gtk.Image(css_classes=["accent-fg"])
+            li.set_child(im)
+        else:
+            li.set_child(Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.END, css_classes=[] if title == "Title" else ["dim"]))
+
+    def cell_bind(self, f, li, getter):
+        song = li.get_item()
+        w = li.get_child()
+        if getter is None:
+            w.song = song
+            self.marks.add(w)
+            w.set_from_icon_name("media-playback-start-symbolic" if self.app.current is song else None)
+        else:
+            w.set_label(getter(song))
+
+    def keep(self, song):
+        if self.artist is not None and song.artist != self.artist:
+            return False
+        q = self.search.get_text().strip().casefold() if hasattr(self, "search") else ""
+        return not q or q in song.title.casefold() or q in song.artist.casefold() or q in song.album.casefold()
+
+    def refilter(self):
+        self.filter.changed(Gtk.FilterChange.DIFFERENT)
+        self.show_state()
+
+    def show_state(self):
+        if not self.app.gst_ok:
+            self.stack.set_visible_child_name("missing")
+        elif self.store.get_n_items() == 0:
+            self.stack.set_visible_child_name("empty")
+        else:
+            self.stack.set_visible_child_name("songs")
+
+    def set_songs(self, songs):
+        self.store.splice(0, self.store.get_n_items(), songs)
+        artists = sorted({s.artist for s in songs if s.artist}, key=str.casefold)
+        while (r := self.artists.get_row_at_index(0)) is not None:
+            self.artists.remove(r)
+        for a in [None] + artists:
+            row = Gtk.ListBoxRow()
+            row.artist = a
+            lab = Gtk.Label(label=a or f"All songs  ·  {len(songs)}", xalign=0, ellipsize=Pango.EllipsizeMode.END)
+            row.set_child(lab)
+            self.artists.append(row)
+        self.artists.select_row(self.artists.get_row_at_index(0))
+        self.refilter()
+
+    def on_artist(self, lb, row):
+        self.artist = getattr(row, "artist", None) if row else None
+        self.refilter()
+
+    def on_seek(self, scale, scroll, value):
+        self.app.seek_to(value)
+        return False
+
+    def on_key(self, c, keyval, code, state):
+        if isinstance(self.get_focus(), (Gtk.Text, Gtk.Entry)):
+            return False
+        ctrl = state & Gdk.ModifierType.CONTROL_MASK
+        if keyval == Gdk.KEY_space:
+            self.app.play_pause()
+        elif ctrl and keyval == Gdk.KEY_Right:
+            self.app.next()
+        elif ctrl and keyval == Gdk.KEY_Left:
+            self.app.prev()
+        elif ctrl and keyval in (Gdk.KEY_f, Gdk.KEY_F):
+            self.find_btn.set_active(True)
+        else:
+            return False
+        return True
+
+    def now_playing(self, song, playing):
+        self.play_b.set_icon_name("media-playback-pause-symbolic" if playing else "media-playback-start-symbolic")
+        if song is None:
+            self.np_title.set_label("Nothing playing")
+            self.np_sub.set_label("")
+            self.cover.set_paintable(None)
+            return
+        self.np_title.set_label(song.title)
+        self.np_sub.set_label(" — ".join(x for x in (song.artist, song.album) if x))
+        self.cover.set_paintable(self.app.cover_of(song))
+        self.set_title(f"{song.title} — Music")
+        # the play mark on the song's row
+        for w in self.marks:
+            w.set_from_icon_name("media-playback-start-symbolic" if getattr(w, "song", None) is song else None)
+
+
+class App(Adw.Application):
+    def __init__(self):
+        super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_OPEN)
+        self.win = None
+        self.queue, self.qi = [], -1
+        self.current = None
+        self.shuffle = self.repeat = False
+        self.volume = 0.8
+        self.playing = False
+        self.songs = []
+        self.covers = {}
+        self.mpris_conn = None
+
+    # ---------------------------------------------------------- start
+    def do_startup(self):
+        Adw.Application.do_startup(self)
+        self.accent = ui.start(self, CSS)
+        Gst.init(None)
+        self.player = Gst.ElementFactory.make("playbin", "player")
+        # playbin alone isn't enough: something must read the songs (gst-plugins-base/good, gst-libav)
+        decoders = ("vorbisdec", "opusdec", "flacdec", "mpg123audiodec", "avdec_mp3", "avdec_aac")
+        self.gst_ok = self.player is not None and any(Gst.ElementFactory.find(d) for d in decoders)
+        if self.gst_ok:
+            spec = Gst.ElementFactory.make("spectrum", "spectrum")
+            if spec is not None:
+                spec.set_property("bands", BANDS)
+                spec.set_property("interval", 50 * Gst.MSECOND)
+                spec.set_property("threshold", -70)
+                spec.set_property("post-messages", True)
+                self.player.set_property("audio-filter", spec)
+            self.player.set_property("volume", self.volume)
+            bus = self.player.get_bus()
+            bus.add_signal_watch()
+            bus.connect("message", self.on_message)
+        for name, cb, keys in [("playpause", self.play_pause, []), ("next", self.next, []), ("prev", self.prev, []),
+                               ("rescan", lambda: self.scan(force=True), ["F5"])]:
+            a = Gio.SimpleAction.new(name, None)
+            a.connect("activate", lambda *_, cb=cb: cb())
+            self.add_action(a)
+            if keys:
+                self.set_accels_for_action(f"app.{name}", keys)
+        self.set_accels_for_action("window.close", ["<Ctrl>w", "<Ctrl>q"])
+        GLib.timeout_add(250, self.tick)
+        self.own_mpris()
+
+    def do_activate(self):
+        if self.win is None:
+            self.win = Window(self)
+            self.win.now_playing(None, False)
+            self.win.show_state()
+            self.scan()
+        self.win.present()
+
+    def do_open(self, files, n, hint):
+        self.do_activate()
+        self.open_paths([f.get_path() for f in files if f.get_path()])
+
+    def window_closed(self):
+        if self.gst_ok:
+            self.player.set_state(Gst.State.NULL)
+        self.win = None
+        self.quit()
+        return False
+
+    # ---------------------------------------------------------- the library
+    def cache_file(self):
+        return os.path.join(GLib.get_user_cache_dir(), "glyde", "music.json")
+
+    def scan(self, force=False):
+        root = music_dir()
+        self.win.scanning.set_label("Looking through your music…")
+        self.win.scanning.set_visible(True)
+
+        def work():
+            try:
+                with open(self.cache_file()) as f:
+                    cache = json.load(f)
+            except (OSError, ValueError):
+                cache = {}
+            paths = []
+            for d, dirs, files in os.walk(root):
+                dirs[:] = [x for x in dirs if not x.startswith(".")]
+                paths += [os.path.join(d, n) for n in files if os.path.splitext(n)[1].lower() in EXTS]
+            disc = GstPbutils.Discoverer.new(5 * Gst.SECOND) if self.gst_ok else None
+            songs, new_cache = [], {}
+            for i, p in enumerate(paths):
+                try:
+                    mt = os.path.getmtime(p)
+                except OSError:
+                    continue
+                c = cache.get(p)
+                if c and c.get("mtime") == mt and not force:
+                    tags = c
+                else:
+                    tags = self.read_tags(disc, p)
+                    tags["mtime"] = mt
+                    if i % 25 == 0:
+                        GLib.idle_add(lambda i=i: self.win and self.win.scanning.set_label(f"Reading songs… {i} of {len(paths)}"))
+                new_cache[p] = tags
+                songs.append(Song(p, tags.get("title", ""), tags.get("artist", ""), tags.get("album", ""),
+                                  tags.get("track", 0), tags.get("length", 0)))
+            songs.sort(key=Song.key)
+            try:
+                os.makedirs(os.path.dirname(self.cache_file()), exist_ok=True)
+                with open(self.cache_file(), "w") as f:
+                    json.dump(new_cache, f)
+            except OSError:
+                pass
+            GLib.idle_add(done, songs)
+
+        def done(songs):
+            self.songs = songs
+            if self.win:
+                self.win.scanning.set_visible(False)
+                self.win.set_songs(songs)
+            return False
+
+        threading.Thread(target=work, daemon=True).start()
+
+    @staticmethod
+    def read_tags(disc, path):
+        out = {}
+        if disc is None:
+            return out
+        try:
+            info = disc.discover_uri(Gst.filename_to_uri(path))
+        except GLib.Error:
+            return out
+        out["length"] = info.get_duration() or 0
+        tags = info.get_tags()
+        if tags:
+            for key, name in (("title", Gst.TAG_TITLE), ("artist", Gst.TAG_ARTIST), ("album", Gst.TAG_ALBUM)):
+                ok, v = tags.get_string(name)
+                if ok and v:
+                    out[key] = v
+            ok, n = tags.get_uint(Gst.TAG_TRACK_NUMBER)
+            if ok:
+                out["track"] = n
+        return out
+
+    def cover_of(self, song):
+        d = os.path.dirname(song.path)
+        if d not in self.covers:
+            tex = None
+            try:
+                names = {n.lower(): n for n in os.listdir(d)}
+            except OSError:
+                names = {}
+            for c in COVERS:
+                if c in names:
+                    try:
+                        pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(os.path.join(d, names[c]), 160, 160, True)
+                        tex = Gdk.Texture.new_for_pixbuf(pb)
+                    except GLib.Error:
+                        pass
+                    break
+            self.covers[d] = tex
+        return self.covers[d]
+
+    def open_paths(self, paths):
+        songs = []
+        for p in paths:
+            if os.path.isdir(p):
+                for d, dirs, files in os.walk(p):
+                    songs += [Song(os.path.join(d, n)) for n in sorted(files) if os.path.splitext(n)[1].lower() in EXTS]
+            elif os.path.splitext(p)[1].lower() in EXTS:
+                known = next((s for s in self.songs if s.path == p), None)
+                songs.append(known or Song(p))
+        if songs:
+            self.play_list(songs, 0)
+
+    # ---------------------------------------------------------- playing
+    def play_list(self, songs, i):
+        self.queue = list(songs)
+        self.order = list(range(len(self.queue)))
+        if self.shuffle:
+            random.shuffle(self.order)
+            self.order.remove(i)
+            self.order.insert(0, i)
+            self.qi = 0
+        else:
+            self.qi = i
+        self.play_current()
+
+    def song_at(self, qi):
+        return self.queue[self.order[qi]] if 0 <= qi < len(self.queue) else None
+
+    def play_current(self):
+        song = self.song_at(self.qi)
+        if song is None or not self.gst_ok:
+            return
+        self.current = song
+        self.player.set_state(Gst.State.NULL)
+        self.player.set_property("uri", Gst.filename_to_uri(song.path))
+        self.player.set_state(Gst.State.PLAYING)
+        self.playing = True
+        self.changed()
+
+    def play_pause(self):
+        if not self.gst_ok:
+            return
+        if self.current is None:
+            items = [self.win.filtered.get_item(i) for i in range(self.win.filtered.get_n_items())] if self.win else []
+            if items:
+                self.play_list(items, 0)
+            return
+        self.playing = not self.playing
+        self.player.set_state(Gst.State.PLAYING if self.playing else Gst.State.PAUSED)
+        self.changed()
+
+    def pause(self):
+        if self.playing:
+            self.play_pause()
+
+    def play(self):
+        if not self.playing:
+            self.play_pause()
+
+    def stop(self):
+        if self.gst_ok:
+            self.player.set_state(Gst.State.NULL)
+        self.playing = False
+        self.current = None
+        self.changed()
+
+    def next(self):
+        if not self.queue:
+            return
+        if self.qi + 1 < len(self.queue):
+            self.qi += 1
+        elif self.repeat:
+            self.qi = 0
+        else:
+            return self.stop()
+        self.play_current()
+
+    def prev(self):
+        if not self.queue:
+            return
+        # a few seconds in: from the start of this one
+        ok, pos = self.player.query_position(Gst.Format.TIME) if self.gst_ok else (False, 0)
+        if ok and pos > 3 * Gst.SECOND:
+            return self.seek_ns(0)
+        self.qi = max(0, self.qi - 1)
+        self.play_current()
+
+    def set_shuffle(self, on):
+        self.shuffle = on
+        if self.queue and self.current:
+            cur = self.order[self.qi]
+            self.order = list(range(len(self.queue)))
+            if on:
+                rest = [i for i in self.order if i != cur]
+                random.shuffle(rest)
+                self.order = [cur] + rest
+                self.qi = 0
+            else:
+                self.qi = cur
+        self.mpris_changed("org.mpris.MediaPlayer2.Player", {"Shuffle": GLib.Variant("b", on)})
+
+    def set_repeat(self, on):
+        self.repeat = on
+        self.mpris_changed("org.mpris.MediaPlayer2.Player", {"LoopStatus": GLib.Variant("s", "Playlist" if on else "None")})
+
+    def set_volume(self, v):
+        self.volume = v
+        if self.gst_ok:
+            self.player.set_property("volume", v)
+
+    def seek_to(self, frac):
+        ok, dur = self.player.query_duration(Gst.Format.TIME) if self.gst_ok else (False, 0)
+        if ok and dur > 0:
+            self.seek_ns(int(frac * dur))
+
+    def seek_ns(self, ns):
+        if self.gst_ok:
+            self.player.seek_simple(Gst.Format.TIME, Gst.SeekFlags.FLUSH | Gst.SeekFlags.KEY_UNIT, max(0, ns))
+            self.mpris_signal("Seeked", GLib.Variant("(x)", (ns // 1000,)))
+
+    def on_message(self, bus, msg):
+        t = msg.type
+        if t == Gst.MessageType.EOS:
+            self.next()
+        elif t == Gst.MessageType.ERROR:
+            err, _ = msg.parse_error()
+            if self.win:
+                ui.toast(self.win.toasts, f"Can't play {os.path.basename(self.current.path) if self.current else 'that'}: {err.message}")
+            self.next()
+        elif t == Gst.MessageType.ELEMENT and msg.get_structure() and msg.get_structure().get_name() == "spectrum" and self.win:
+            # (Python can't take a GstValueList: its text has the numbers, "magnitude=(float){ -60, -48.5, ... }")
+            m = re.search(r"magnitude=\(float\)\{([^}]*)\}", msg.get_structure().to_string())
+            if m:
+                mags = [float(x) for x in m.group(1).split(",") if x.strip()]
+                self.win.lights.set([max(0.0, min(1.0, (v + 70) / 60)) for v in mags[:BANDS]])
+
+    def tick(self):
+        if not self.win or not self.gst_ok:
+            return True
+        if not self.playing:
+            self.win.lights.fade()
+            return True
+        ok1, pos = self.player.query_position(Gst.Format.TIME)
+        ok2, dur = self.player.query_duration(Gst.Format.TIME)
+        if ok1 and ok2 and dur > 0:
+            self.win.seek.set_value(pos / dur)
+            self.win.pos_l.set_label(fmt(pos))
+            self.win.len_l.set_label(fmt(dur))
+            if self.current and not self.current.length:
+                self.current.length = dur
+        return True
+
+    def changed(self):
+        if self.win:
+            self.win.now_playing(self.current, self.playing)
+        self.mpris_changed("org.mpris.MediaPlayer2.Player", {
+            "PlaybackStatus": GLib.Variant("s", self.status()),
+            "Metadata": self.metadata(),
+        })
+
+    # ---------------------------------------------------------- MPRIS: the media keys, and other programs
+    def status(self):
+        return "Stopped" if self.current is None else ("Playing" if self.playing else "Paused")
+
+    def metadata(self):
+        s = self.current
+        if s is None:
+            return GLib.Variant("a{sv}", {"mpris:trackid": GLib.Variant("o", "/org/mpris/MediaPlayer2/TrackList/NoTrack")})
+        md = {
+            "mpris:trackid": GLib.Variant("o", f"/os/glyde/Music/track/{abs(hash(s.path)) % 10**12}"),
+            "xesam:title": GLib.Variant("s", s.title),
+            "xesam:album": GLib.Variant("s", s.album),
+            "xesam:url": GLib.Variant("s", Gst.filename_to_uri(s.path)),
+        }
+        if s.artist:
+            md["xesam:artist"] = GLib.Variant("as", [s.artist])
+        if s.length:
+            md["mpris:length"] = GLib.Variant("x", s.length // 1000)
+        return GLib.Variant("a{sv}", md)
+
+    def own_mpris(self):
+        self.node = Gio.DBusNodeInfo.new_for_xml(MPRIS_XML)
+
+        def acquired(conn, name):
+            self.mpris_conn = conn
+            for iface in self.node.interfaces:
+                conn.register_object("/org/mpris/MediaPlayer2", iface, self.mpris_call, self.mpris_get, self.mpris_set)
+
+        Gio.bus_own_name(Gio.BusType.SESSION, "org.mpris.MediaPlayer2.glyde_music", Gio.BusNameOwnerFlags.NONE, acquired, None, None)
+
+    def mpris_call(self, conn, sender, path, iface, method, params, inv):
+        acts = {"PlayPause": self.play_pause, "Play": self.play, "Pause": self.pause, "Stop": self.stop,
+                "Next": self.next, "Previous": self.prev, "Raise": lambda: self.win and self.win.present(),
+                "Quit": lambda: self.win and self.win.close()}
+        if method in acts:
+            GLib.idle_add(lambda: (acts[method](), False)[1])
+        elif method == "Seek":
+            ok, pos = self.player.query_position(Gst.Format.TIME)
+            self.seek_ns((pos if ok else 0) + params.unpack()[0] * 1000)
+        elif method == "SetPosition":
+            self.seek_ns(params.unpack()[1] * 1000)
+        elif method == "OpenUri":
+            f = Gio.File.new_for_uri(params.unpack()[0])
+            if f.get_path():
+                GLib.idle_add(lambda: (self.open_paths([f.get_path()]), False)[1])
+        inv.return_value(None)
+
+    def mpris_get(self, conn, sender, path, iface, prop):
+        ok, pos = self.player.query_position(Gst.Format.TIME) if self.gst_ok else (False, 0)
+        v = {
+            "CanQuit": ("b", True), "CanRaise": ("b", True), "HasTrackList": ("b", False),
+            "Identity": ("s", "Glyde Music"), "DesktopEntry": ("s", "glyde-music"),
+            "SupportedUriSchemes": ("as", ["file"]), "SupportedMimeTypes": ("as", ["audio/mpeg", "audio/flac", "audio/ogg", "audio/mp4"]),
+            "PlaybackStatus": ("s", self.status()), "LoopStatus": ("s", "Playlist" if self.repeat else "None"),
+            "Rate": ("d", 1.0), "MinimumRate": ("d", 1.0), "MaximumRate": ("d", 1.0),
+            "Shuffle": ("b", self.shuffle), "Volume": ("d", self.volume),
+            "Position": ("x", (pos if ok else 0) // 1000),
+            "CanGoNext": ("b", bool(self.queue)), "CanGoPrevious": ("b", bool(self.queue)),
+            "CanPlay": ("b", self.gst_ok), "CanPause": ("b", self.gst_ok), "CanSeek": ("b", self.gst_ok),
+            "CanControl": ("b", True),
+        }
+        if prop == "Metadata":
+            return self.metadata()
+        t = v.get(prop)
+        return GLib.Variant(t[0], t[1]) if t else None
+
+    def mpris_set(self, conn, sender, path, iface, prop, value):
+        if prop == "Volume":
+            GLib.idle_add(lambda: (self.win and self.win.vol.set_value(max(0.0, min(1.0, value.unpack()))), False)[1])
+        elif prop == "Shuffle":
+            GLib.idle_add(lambda: (self.win and self.win.shuffle_b.set_active(value.unpack()), False)[1])
+        elif prop == "LoopStatus":
+            GLib.idle_add(lambda: (self.win and self.win.repeat_b.set_active(value.unpack() != "None"), False)[1])
+        return True
+
+    def mpris_changed(self, iface, props):
+        if not self.mpris_conn:
+            return
+        self.mpris_conn.emit_signal(None, "/org/mpris/MediaPlayer2", "org.freedesktop.DBus.Properties", "PropertiesChanged",
+                                    GLib.Variant("(sa{sv}as)", (iface, props, [])))
+
+    def mpris_signal(self, name, args):
+        if self.mpris_conn:
+            self.mpris_conn.emit_signal(None, "/org/mpris/MediaPlayer2", "org.mpris.MediaPlayer2.Player", name, args)
+
+
+CSS = """
+.side, .side headerbar { background: #0d0d10; }
+.side { border-right: 1px solid #1c1c22; }
+.main { background: linear-gradient(to top, alpha(@A@, 0.04), transparent 40%), #0b0b0d; }
+columnview.songs, columnview.songs > listview { background: transparent; }
+columnview.songs > listview > row { border-radius: 8px; margin: 0 8px; }
+columnview.songs > listview > row:selected { background: alpha(@A@, 0.13); box-shadow: inset 3px 0 @A@; }
+columnview.songs > header > button { font-size: 7.5pt; letter-spacing: 2px; font-weight: 700; color: #79736e; }
+.nowplaying { padding: 12px 20px; background: #0f0f12; border-top: 1px solid #23232a;
+  box-shadow: inset 0 1px alpha(@A@, 0.35); }
+.cover { border-radius: 8px; background: #15151a; }
+.np-title { font-weight: 700; }
+button.play { min-width: 40px; min-height: 40px; background: @A@; color: #0b0b0d; }
+button.play:hover { background: shade(@A@, 1.1); }
+scale.seek trough, scale.vol trough { min-height: 4px; background: #26262d; }
+scale.seek highlight, scale.vol highlight { background: @A@; }
+scale.seek slider, scale.vol slider { min-width: 12px; min-height: 12px; margin: -4px; background: #e8e4e0; box-shadow: none; }
+"""
+
+
+if __name__ == "__main__":
+    sys.exit(App().run(sys.argv))

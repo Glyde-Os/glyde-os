@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# The live USB's user "glyde" (no password), its Glyde settings, and the installer at the start.
+set -e
+id glyde >/dev/null 2>&1 || useradd -m -G wheel,video,audio,input -s /bin/bash -c "Glyde" glyde
+passwd -d glyde >/dev/null
+C=/home/glyde/.config/glyde
+mkdir -p "$C"
+cat > "$C/glyde.conf" <<CONF
+# the live USB
+wallpaper = live:drive
+accent = red
+resume = off
+updates = off
+lock_after = 0
+screen_off = 0
+CONF
+echo "glyde-installer" > "$C/autostart"
+chown -R glyde:glyde /home/glyde

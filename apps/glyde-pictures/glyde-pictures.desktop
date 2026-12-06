@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Glyde Pictures
+GenericName=Image Viewer
+Comment=Look through your pictures
+Exec=glyde-pictures %F
+Icon=os.glyde.Pictures
+Terminal=false
+Categories=Graphics;Viewer;GTK;
+MimeType=image/jpeg;image/png;image/gif;image/webp;image/bmp;image/tiff;image/svg+xml;image/avif;image/heic;image/x-icon;image/jxl;
+Keywords=pictures;photos;images;viewer;
+StartupWMClass=os.glyde.Pictures

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Glyde Store
+GenericName=App Store
+Comment=Get apps from Flathub and Arch Linux
+Exec=glyde-store
+Icon=os.glyde.Store
+Terminal=false
+Categories=System;PackageManager;GTK;
+Keywords=store;apps;install;software;flathub;flatpak;get;download;
+StartupWMClass=os.glyde.Store

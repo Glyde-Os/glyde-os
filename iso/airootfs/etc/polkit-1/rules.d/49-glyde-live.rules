@@ -1,0 +1,6 @@
+// the live USB: its user may do what the installer and the desktop ask, without a password
+polkit.addRule(function(action, subject) {
+    if (subject.user == "glyde") {
+        return polkit.Result.YES;
+    }
+});

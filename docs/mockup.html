@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Glyde Desktop — design preview v2</title>
+<style>
+  :root {
+    --bg: #060607; --glass: #0f0f12; --glass2: #15151a; --line: #23232a;
+    --red: #ff2a1f; --red-dim: #3a0a08; --amber: #ffa01a; --text: #e8e4e0; --dim: #8a827c; --faint: #4a4540;
+    --ui: "Noto Sans", "Inter", "DejaVu Sans", sans-serif; --brand: "Orbitron", var(--ui);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font-family: var(--ui); overflow: hidden; }
+  .screen { position: absolute; inset: 0; display: grid; grid-template-rows: 1fr 52px; }
+
+  /* ---- windshield: the app, edge to edge, soft corners */
+  .windshield { position: relative; margin: 8px 8px 0; display: flex; gap: 8px; min-height: 0; }
+  .seat { position: relative; flex: 1; border-radius: 12px; overflow: hidden; background: #0b0b0d;
+    transition: flex .25s ease; outline: 1px solid transparent; }
+  .seat.passenger { flex: 0 0 0; }
+  .split .seat.passenger { flex: 0.75; }
+  .split .seat.focus { outline-color: #3a1210; }
+  .seat .tag { position: absolute; right: 12px; bottom: 10px; font: 10px var(--brand); letter-spacing: 2px;
+    color: var(--faint); z-index: 2; display: none; }
+  .split .seat .tag { display: block; }
+
+  /* fake apps (pure CSS, original) */
+  .app { position: absolute; inset: 0; }
+  .browser .bar { height: 42px; background: #17171b; display: flex; align-items: center; gap: 12px; padding: 0 14px; }
+  .browser .url { flex: 1; height: 26px; background: #0d0d10; border-radius: 13px; color: #888; font-size: 12px;
+    display: flex; align-items: center; padding: 0 14px; }
+  .browser .page { padding: 48px 9%; }
+  .browser h1 { font: 600 36px var(--ui); margin: 0 0 12px; letter-spacing: -.5px; }
+  .browser p { color: #9a948e; line-height: 1.6; max-width: 620px; }
+  .browser .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 30px; }
+  .browser .cards div { height: 130px; background: linear-gradient(135deg, #1d1d22, #121215); border-radius: 10px; }
+  .term { background: #08080a; color: #c9c9c9; font: 13px/1.6 "DejaVu Sans Mono", monospace; padding: 16px; }
+  .term .p { color: var(--red); }
+  .files { display: grid; grid-template-columns: 190px 1fr; }
+  .files .side { background: #111114; padding: 18px; font-size: 13px; color: #999; line-height: 2.3; }
+  .files .grid { padding: 22px; display: grid; grid-template-columns: repeat(auto-fill, 96px); gap: 26px 18px; align-content: start; }
+  .files .grid div { height: 72px; background: #1b1b20; border-radius: 8px; position: relative; }
+  .files .grid div::after { content: attr(data-n); position: absolute; bottom: -20px; left: 0; right: 0;
+    text-align: center; font-size: 11px; color: #888; }
+  .music { display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 16px; }
+  .music .cover { width: 220px; height: 220px; border-radius: 14px; background: radial-gradient(circle at 40% 35%, #3a0806, #0b0b0d 72%); }
+  .music .t { font: 600 20px var(--ui); }
+  .music .prog { width: 300px; height: 3px; border-radius: 2px; background: #2a2020; }
+  .music .prog i { display: block; width: 40%; height: 100%; background: var(--red); border-radius: 2px; }
+
+  /* ---- the dash: one bar for everything */
+  .dash { position: relative; background: var(--glass); display: grid; grid-template-columns: 1fr minmax(360px, 520px) 1fr;
+    align-items: center; padding: 0 14px; gap: 18px; }
+  /* the scanner is a light along the top edge of the dash */
+  .light { position: absolute; left: 0; right: 0; top: 0; height: 2px; background: #1a0605; overflow: hidden; }
+  .light i { position: absolute; top: 0; height: 2px; width: 18%; left: -20%;
+    background: linear-gradient(90deg, transparent, var(--red), transparent); box-shadow: 0 0 12px var(--red); opacity: 0; }
+  .light.sweep i { animation: sweep 0.7s ease-in-out 2 alternate; }
+  @keyframes sweep { 0% { left: -18%; opacity: 1 } 100% { left: 100%; opacity: 1 } }
+  .light.notify { animation: notify 1.2s ease-in-out 2; }
+  @keyframes notify { 50% { background: #5a3205; box-shadow: 0 0 14px var(--amber); } }
+  .light.listen { background: var(--red-dim); box-shadow: 0 0 10px #ff2a1f55; }
+
+  /* gears: the apps, by name */
+  .gears { display: flex; gap: 2px; align-items: center; min-width: 0; }
+  .gear { position: relative; padding: 0 12px; height: 34px; display: flex; align-items: center; gap: 8px;
+    border-radius: 8px; cursor: pointer; color: var(--dim); font-size: 13px; white-space: nowrap; }
+  .gear b { font: 10px var(--brand); color: var(--faint); }
+  .gear:hover { background: var(--glass2); color: var(--text); }
+  .gear.on { color: var(--text); }
+  .gear.on b { color: var(--red); }
+  .gear.on::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: 2px; height: 2px; border-radius: 1px;
+    background: var(--red); box-shadow: 0 0 8px var(--red); }
+  .gear.pass::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: 2px; height: 2px; background: var(--faint); }
+  .gear.add { color: var(--faint); font-size: 16px; }
+  /* hovering a gear shows its mirror: a live preview above the dash */
+  .peek { position: absolute; bottom: 58px; width: 300px; border-radius: 10px; overflow: hidden; background: #0b0b0d;
+    box-shadow: 0 12px 40px #000c, 0 0 0 1px var(--line); opacity: 0; transform: translateY(6px);
+    transition: opacity .12s, transform .12s; pointer-events: none; z-index: 6; }
+  .peek.on { opacity: 1; transform: none; }
+  .peek .box { position: relative; overflow: hidden; }
+  .peek .name { font-size: 11px; color: var(--dim); padding: 7px 10px; background: var(--glass); }
+
+  /* the drive line: launcher + AXEL + notifications in one place */
+  .drive { position: relative; height: 34px; border-radius: 17px; background: var(--glass2); display: flex; align-items: center;
+    padding: 0 14px; gap: 10px; cursor: text; box-shadow: inset 0 0 0 1px var(--line); }
+  .drive.active { box-shadow: inset 0 0 0 1px #5a1410, 0 0 18px #ff2a1f22; }
+  .drive .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--red); box-shadow: 0 0 8px var(--red); flex: none; }
+  .drive input { flex: 1; background: none; border: 0; outline: 0; color: var(--text); font: 13px var(--ui); caret-color: var(--red); min-width: 0; }
+  .drive input::placeholder { color: var(--faint); }
+  .drive .msg { position: absolute; inset: 0 14px 0 31px; display: flex; align-items: center; font-size: 13px; color: var(--amber);
+    background: var(--glass2); opacity: 0; transition: opacity .2s; pointer-events: none; white-space: nowrap; overflow: hidden; }
+  .drive .msg.on { opacity: 1; }
+  .drive kbd { font: 10px var(--ui); color: var(--faint); border: 1px solid var(--line); border-radius: 4px; padding: 1px 5px; }
+
+  .results { position: absolute; left: 0; right: 0; bottom: 44px; background: var(--glass); border-radius: 12px; padding: 6px;
+    box-shadow: 0 16px 50px #000d, 0 0 0 1px var(--line); opacity: 0; transform: translateY(8px); pointer-events: none;
+    transition: opacity .14s, transform .14s; z-index: 7; }
+  .results.on { opacity: 1; transform: none; pointer-events: auto; }
+  .results .row { display: flex; align-items: center; gap: 12px; padding: 9px 12px; border-radius: 8px; font-size: 13px; cursor: pointer; }
+  .results .row .ic { width: 26px; height: 26px; border-radius: 7px; background: #1e1e24; display: grid; place-items: center;
+    font-size: 12px; color: var(--dim); flex: none; }
+  .results .row small { margin-left: auto; color: var(--faint); font-size: 11px; }
+  .results .row.sel { background: #1c1210; }
+  .results .row.sel .ic { background: var(--red-dim); color: var(--red); }
+  .results .head { font: 9px var(--brand); letter-spacing: 2px; color: var(--faint); padding: 8px 12px 4px; }
+
+  /* instruments */
+  .inst { justify-self: end; display: flex; align-items: center; gap: 18px; font-size: 11px; color: var(--dim); }
+  .meter { display: flex; flex-direction: column; gap: 3px; }
+  .meter span { font: 8px var(--brand); letter-spacing: 1px; color: var(--faint); }
+  .leds { display: flex; gap: 2px; }
+  .leds i { width: 6px; height: 8px; border-radius: 1px; background: #2a0b09; }
+  .leds i.on { background: var(--red); } .leds i.w { background: var(--amber); }
+  .clock { font: 15px var(--brand); color: var(--text); letter-spacing: 1px; }
+  .axel { display: grid; grid-template-columns: repeat(3, 6px); gap: 2px 3px; cursor: pointer; padding: 4px; border-radius: 6px; }
+  .axel:hover { background: var(--glass2); }
+  .axel i { height: 4px; border-radius: 1px; background: #2a0b09; }
+
+  /* switcher: hold Super, all gears as live cards */
+  .switcher { position: absolute; inset: 0; border-radius: 12px; background: #060607f2; display: flex; flex-wrap: wrap;
+    align-content: center; justify-content: center; gap: 26px; padding: 40px; opacity: 0; pointer-events: none; transition: opacity .12s; z-index: 5; }
+  .switcher.on { opacity: 1; pointer-events: auto; }
+  .card { width: 300px; } .card .box { position: relative; overflow: hidden; border-radius: 10px; box-shadow: 0 0 0 1px var(--line); }
+  .card.sel .box { box-shadow: 0 0 0 2px var(--red), 0 0 30px #ff2a1f33; }
+  .card .name { text-align: center; font-size: 12px; color: var(--dim); margin-top: 10px; }
+  .card.sel .name { color: var(--text); }
+  .card .name b { font: 10px var(--brand); color: var(--faint); margin-right: 6px; }
+  .card.sel .name b { color: var(--red); }
+
+  /* guide */
+  .guide { position: absolute; right: 18px; top: 18px; width: 300px; background: #0b0b0ef2; border-radius: 12px;
+    box-shadow: 0 0 0 1px var(--line), 0 10px 40px #000a; padding: 14px 16px; font-size: 12px; line-height: 1.65; z-index: 9; }
+  .guide h3 { margin: 0 0 6px; font: 12px var(--brand); letter-spacing: 2px; color: var(--red); }
+  .guide kbd { background: #1d1d22; border-radius: 4px; padding: 0 5px; font-size: 11px; }
+  .guide .x { position: absolute; right: 12px; top: 8px; cursor: pointer; color: var(--faint); }
+  .guide p { margin: 8px 0 0; color: var(--dim); }
+</style>
+</head>
+<body>
+<div class="screen">
+  <div class="windshield" id="ws">
+    <div class="seat focus" id="driver"></div>
+    <div class="seat passenger" id="passenger"></div>
+    <div class="switcher" id="switcher"></div>
+  </div>
+
+  <div class="dash">
+    <div class="light" id="light"><i></i></div>
+    <div class="gears" id="gears"></div>
+    <div class="drive" id="drive">
+      <span class="dot"></span>
+      <input id="q" placeholder="Where to?  apps, math, or ask AXEL" autocomplete="off">
+      <kbd>Super</kbd>
+      <div class="msg" id="msg"></div>
+      <div class="results" id="results"></div>
+    </div>
+    <div class="inst">
+      <div class="meter"><span>CPU</span><div class="leds" id="cpu"></div></div>
+      <div class="meter"><span>RAM</span><div class="leds" id="ram"></div></div>
+      <div class="meter"><span>BAT</span><div class="leds" id="bat"></div></div>
+      <div class="clock" id="clock">--:--</div>
+      <div class="axel" id="axel" title="AXEL"></div>
+    </div>
+  </div>
+</div>
+<div class="peek" id="peek"><div class="box" id="peekbox"></div><div class="name" id="peekname"></div></div>
+
+<div class="guide" id="guide"><span class="x" onclick="this.parentNode.remove()">✕</span>
+  <h3>GLYDE · PREVIEW 2</h3>
+  <kbd>Space</kbd> the drive line: type <i>calc</i>, <i>2*21</i> or <i>hi axel</i><br>
+  <kbd>←</kbd> <kbd>→</kbd> shift gear (shows all cards)<br>
+  <kbd>P</kbd> passenger seat: second app beside you<br>
+  <kbd>N</kbd> a notification &nbsp; <kbd>A</kbd> AXEL speaks<br>
+  Hover a gear on the dash to see its mirror.
+  <p>In the real desktop: Super+Space, Super+arrows, Super+P.</p>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const APPS = {
+  Browser: `<div class="app browser"><div class="bar"><span style="color:#666">‹ › ⟳</span><div class="url">glyde.example/road</div></div>
+    <div class="page"><h1>Tonight's route</h1><p>One app fills the windshield. Everything else lives in the dash below:
+    your gears, the drive line and the instruments.</p><div class="cards"><div></div><div></div><div></div></div></div></div>`,
+  Terminal: `<div class="app term"><div><span class="p">axel@glyde</span> ~ $ uptime</div>
+    <div>&nbsp;21:14  up 3:02,  load average: 0.21, 0.18, 0.12</div><div><span class="p">axel@glyde</span> ~ $ free -h</div>
+    <div>&nbsp;Mem: 3.8Gi total, 612Mi used</div><div><span class="p">axel@glyde</span> ~ $ ▌</div></div>`,
+  Files: `<div class="app files"><div class="side">Home<br>Desktop<br>Documents<br>Music<br>Pictures<br>Downloads</div>
+    <div class="grid"><div data-n="Projects"></div><div data-n="Photos"></div><div data-n="Road trip"></div>
+    <div data-n="notes.txt"></div><div data-n="Music"></div><div data-n="Backups"></div></div></div>`,
+  Music: `<div class="app music"><div class="cover"></div><div class="t">Midnight Highway</div>
+    <div style="color:var(--dim);font-size:12px">Unknown Artist</div><div class="prog"><i></i></div></div>`,
+};
+const CATALOG = ['Browser', 'Files', 'Terminal', 'Music', 'Text Editor', 'Settings', 'Calculator', 'Image Viewer',
+  'System Monitor', 'Mail', 'Video Player', 'Calendar'];
+const appHtml = n => APPS[n] || `<div class="app term" style="display:grid;place-items:center;color:var(--dim)">
+  <div style="text-align:center"><div style="font:600 24px var(--ui);color:var(--text)">${n}</div>(would open here)</div></div>`;
+
+let gears = ['Browser', 'Terminal', 'Files', 'Music'];
+let cur = 0, passenger = null, sw = null, swTimer = 0;
+
+function light(kind) { const l = $('light'); l.className = 'light'; void l.offsetWidth; l.className = 'light ' + kind; }
+
+function scaled(name, w) {
+  const ws = $('driver').getBoundingClientRect();
+  const W = ws.width || 1200, H = ws.height || 700, k = w / W;
+  return `<div style="position:relative;width:${w}px;height:${H * k}px"><div style="position:absolute;left:0;top:0;width:${W}px;height:${H}px;
+    transform:scale(${k});transform-origin:0 0;pointer-events:none">${appHtml(name)}</div></div>`;
+}
+function render() {
+  $('driver').innerHTML = '<span class="tag">DRIVER</span>' + appHtml(gears[cur]);
+  $('ws').classList.toggle('split', passenger !== null);
+  $('passenger').innerHTML = passenger !== null ? '<span class="tag">PASSENGER</span>' + appHtml(gears[passenger]) : '';
+  $('gears').innerHTML = '';
+  gears.forEach((g, i) => {
+    const d = document.createElement('div');
+    d.className = 'gear' + (i === cur ? ' on' : '') + (i === passenger ? ' pass' : '');
+    d.innerHTML = `<b>${i + 1}</b>${g}`;
+    d.onclick = () => select(i);
+    d.onmouseenter = () => peek(i, d); d.onmouseleave = () => $('peek').classList.remove('on');
+    $('gears').append(d);
+  });
+  const add = document.createElement('div'); add.className = 'gear add'; add.textContent = '+';
+  add.onclick = () => openDrive(); $('gears').append(add);
+}
+function peek(i, el) {
+  if (i === cur) return;
+  const r = el.getBoundingClientRect();
+  $('peekbox').innerHTML = scaled(gears[i], 300);
+  $('peekname').textContent = `${i + 1}  ${gears[i]}`;
+  $('peek').style.left = Math.max(8, r.left + r.width / 2 - 150) + 'px';
+  $('peek').classList.add('on');
+}
+function select(i) {
+  if (i === cur || i >= gears.length) return;
+  if (i === passenger) passenger = cur;
+  cur = i; light('sweep'); render();
+}
+
+function switchStep(d) {
+  const n = gears.length; if (n < 2) return;
+  sw = ((sw ?? cur) + d + n) % n;
+  $('switcher').innerHTML = gears.map((g, i) => `<div class="card${i === sw ? ' sel' : ''}" onclick="sw=${i};commit()">
+    <div class="box">${scaled(g, 300)}</div><div class="name"><b>${i + 1}</b>${g}</div></div>`).join('');
+  $('switcher').classList.add('on');
+  clearTimeout(swTimer); swTimer = setTimeout(commit, 900); // stands in for "let go of Super"
+}
+function commit() { clearTimeout(swTimer); $('switcher').classList.remove('on'); if (sw !== null) select(sw); sw = null; }
+
+let sel = 0, rows = [];
+function openDrive() { $('q').focus(); }
+$('q').onfocus = () => { $('drive').classList.add('active'); light('listen'); search(); };
+$('q').onblur = () => setTimeout(() => { $('drive').classList.remove('active'); $('results').classList.remove('on'); light(''); }, 120);
+$('q').oninput = search;
+function search() {
+  const q = $('q').value.trim(), ql = q.toLowerCase();
+  rows = [];
+  if (/^[\d\s+\-*/().]+$/.test(q) && /\d/.test(q)) {
+    try { const v = Function(`"use strict";return (${q})`)(); if (isFinite(v)) rows.push({ kind: 'math', label: `= ${+v.toFixed(8)}`, sub: 'copy' }); } catch {}
+  }
+  const apps = CATALOG.filter(a => a.toLowerCase().includes(ql))
+    .sort((a, b) => a.toLowerCase().indexOf(ql) - b.toLowerCase().indexOf(ql)).slice(0, ql ? 5 : 6);
+  apps.forEach(a => { const g = gears.indexOf(a); rows.push({ kind: 'app', label: a, sub: g >= 0 ? `gear ${g + 1}` : 'start' }); });
+  if (ql) rows.push({ kind: 'axel', label: `Ask AXEL: “${q}”`, sub: 'enter' });
+  sel = 0; drawRows();
+}
+function drawRows() {
+  const ic = { app: '▢', math: '=', axel: '◉' };
+  let html = '', last = '';
+  rows.forEach((r, i) => {
+    const head = r.kind === 'axel' ? 'AXEL' : r.kind === 'math' ? 'ANSWER' : 'APPS';
+    if (head !== last) { html += `<div class="head">${head}</div>`; last = head; }
+    html += `<div class="row${i === sel ? ' sel' : ''}" onmousedown="sel=${i};go()"><span class="ic">${ic[r.kind]}</span>${r.label}<small>${r.sub}</small></div>`;
+  });
+  $('results').innerHTML = html; $('results').classList.toggle('on', rows.length > 0);
+}
+function go() {
+  const r = rows[sel]; if (!r) return;
+  $('q').value = ''; $('q').blur();
+  if (r.kind === 'app') {
+    const g = gears.indexOf(r.label);
+    if (g >= 0) select(g); else { gears.push(r.label); cur = gears.length - 1; light('sweep'); render(); }
+  } else if (r.kind === 'axel') say('AXEL: “On it. Give me a second.”');
+  else say(`Copied ${r.label.slice(2)} to the clipboard`);
+}
+
+let msgT = 0;
+function say(text, kind = 'notify') {
+  $('msg').textContent = text; $('msg').classList.add('on'); light(kind);
+  clearTimeout(msgT); msgT = setTimeout(() => $('msg').classList.remove('on'), 4500);
+}
+
+function leds(el, n, total = 10, warnFrom = 8) {
+  el.innerHTML = Array.from({ length: total }, (_, i) => `<i class="${i < n ? (i >= warnFrom ? 'on w' : 'on') : ''}"></i>`).join('');
+}
+let cpu = 3; leds($('ram'), 4); leds($('bat'), 8, 10, 11);
+setInterval(() => { cpu = Math.max(1, Math.min(9, cpu + Math.round(Math.random() * 4 - 2))); leds($('cpu'), cpu); }, 1600); leds($('cpu'), cpu);
+setInterval(() => { $('clock').textContent = new Date().toTimeString().slice(0, 5); }, 1000);
+$('clock').textContent = new Date().toTimeString().slice(0, 5);
+
+const vb = []; for (let i = 0; i < 12; i++) { const s = document.createElement('i'); $('axel').append(s); vb.push(s); }
+let talking = 0;
+function talk() { talking = performance.now() + 2600; say('AXEL: “All systems nominal. CPU is cool, the road is clear.”', 'sweep'); }
+$('axel').onclick = talk;
+setInterval(() => {
+  const on = performance.now() < talking;
+  vb.forEach((s, i) => { const col = i % 3, row = Math.floor(i / 3);
+    const h = on ? (col === 1 ? Math.random() * 4.5 : Math.random() * 3) : 0;
+    s.style.background = h > 0 && (3 - row) <= h ? 'var(--red)' : ''; });
+}, 90);
+
+document.addEventListener('keydown', e => {
+  if (document.activeElement === $('q')) {
+    if (e.key === 'Escape') $('q').blur();
+    else if (e.key === 'ArrowDown') { sel = Math.min(rows.length - 1, sel + 1); drawRows(); e.preventDefault(); }
+    else if (e.key === 'ArrowUp') { sel = Math.max(0, sel - 1); drawRows(); e.preventDefault(); }
+    else if (e.key === 'Enter') go();
+    return;
+  }
+  if (e.key === ' ') { openDrive(); e.preventDefault(); }
+  else if (e.key === 'ArrowRight') switchStep(1);
+  else if (e.key === 'ArrowLeft') switchStep(-1);
+  else if (/^[1-9]$/.test(e.key)) select(+e.key - 1);
+  else if (e.key.toLowerCase() === 'p') { passenger = passenger === null ? (cur + 1) % gears.length : null; light('sweep'); render(); }
+  else if (e.key.toLowerCase() === 'n') say('Mail · Road trip photos are ready');
+  else if (e.key.toLowerCase() === 'a') talk();
+});
+
+// ?state=... for screenshots: split, drive, switch
+const st = new URLSearchParams(location.search).get('state');
+render(); light('sweep');
+if (st === 'split') { passenger = 2; render(); }
+if (st === 'drive') { $('q').value = 'ca'; openDrive(); }
+if (st === 'switch') { $('guide').remove(); switchStep(1); clearTimeout(swTimer); }
+if (st === 'msg') { $('guide').remove(); say('Mail · Road trip photos are ready'); }
+</script>
+</body>
+</html>

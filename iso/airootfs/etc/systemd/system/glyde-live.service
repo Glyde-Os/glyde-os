@@ -1,0 +1,11 @@
+[Unit]
+Description=Glyde live user
+Before=greetd.service display-manager.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/glyde-live-setup
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

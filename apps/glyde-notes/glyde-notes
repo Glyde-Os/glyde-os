@@ -1,0 +1,435 @@
+#!/usr/bin/env python3
+"""Glyde Notes: text in Glyde's colours, with code coloured by its language.
+
+  glyde-notes [FILE...]
+
+Ctrl+N new, Ctrl+O open, Ctrl+S save (Ctrl+Shift+S as), Ctrl+F find, Ctrl+H replace,
+Ctrl+L go to line, Ctrl+W close, Ctrl+plus/minus text size.
+"""
+import os
+import sys
+
+sys.path[:0] = [os.path.join(os.path.dirname(os.path.realpath(__file__)), ".."), "/usr/local/lib/glyde"]
+import glyde_ui as ui  # noqa: E402
+import gi  # noqa: E402
+
+gi.require_version("GtkSource", "5")
+from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk, GtkSource, Pango  # noqa: E402
+
+APP_ID = "os.glyde.Notes"
+BIG = 20 * 1024 * 1024
+
+
+def scheme_dir():
+    d = os.path.join(GLib.get_user_cache_dir(), "glyde", "notes")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def write_scheme(accent):
+    """Glyde's dark colours for the text, the accent where the eye should go."""
+    xml = f"""<?xml version="1.0" encoding="UTF-8"?>
+<style-scheme id="glyde" name="Glyde" version="1.0">
+  <color name="bg" value="#0b0b0d"/><color name="bg2" value="#121216"/><color name="line" value="#1c1c22"/>
+  <color name="text" value="#e8e4e0"/><color name="dim" value="#a7a09a"/><color name="faint" value="#5f5a56"/>
+  <color name="accent" value="{accent}"/><color name="amber" value="#ffb02e"/><color name="ice" value="#9fd4ff"/>
+  <color name="green" value="#a6d189"/><color name="violet" value="#c7a6ff"/>
+  <style name="text" foreground="text" background="bg"/>
+  <style name="current-line" background="bg2"/>
+  <style name="current-line-number" foreground="accent" background="bg2" bold="true"/>
+  <style name="line-numbers" foreground="faint" background="bg"/>
+  <style name="right-margin" foreground="line" background="bg2"/>
+  <style name="selection" background="#3a2a26"/>
+  <style name="cursor" foreground="accent"/>
+  <style name="bracket-match" foreground="amber" bold="true"/>
+  <style name="search-match" background="#4a3a1a"/>
+  <style name="def:comment" foreground="faint" italic="true"/>
+  <style name="def:shebang" foreground="faint" bold="true"/>
+  <style name="def:keyword" foreground="accent" bold="true"/>
+  <style name="def:statement" foreground="accent"/>
+  <style name="def:type" foreground="amber"/>
+  <style name="def:function" foreground="ice"/>
+  <style name="def:string" foreground="green"/>
+  <style name="def:special-char" foreground="amber"/>
+  <style name="def:number" foreground="violet"/>
+  <style name="def:boolean" foreground="violet"/>
+  <style name="def:constant" foreground="violet"/>
+  <style name="def:identifier" foreground="text"/>
+  <style name="def:preprocessor" foreground="amber"/>
+  <style name="def:heading" foreground="accent" bold="true"/>
+  <style name="def:emphasis" italic="true"/>
+  <style name="def:strong-emphasis" bold="true"/>
+  <style name="def:link-text" foreground="ice" underline="single"/>
+  <style name="def:error" underline="error" underline-color="accent"/>
+</style-scheme>
+"""
+    with open(os.path.join(scheme_dir(), "glyde.xml"), "w") as f:
+        f.write(xml)
+    sm = GtkSource.StyleSchemeManager.get_default()
+    if scheme_dir() not in sm.get_search_path():
+        sm.append_search_path(scheme_dir())
+    sm.force_rescan()
+    return sm.get_scheme("glyde")
+
+
+class Window(Adw.ApplicationWindow):
+    font_pt = 11
+
+    def __init__(self, app, file=None):
+        super().__init__(application=app)
+        self.add_css_class("glyde")
+        self.set_default_size(960, 720)
+        self.file = None
+        self.closing_ok = False
+
+        self.buf = GtkSource.Buffer()
+        self.buf.set_style_scheme(app.scheme)
+        self.buf.set_highlight_matching_brackets(True)
+        self.buf.connect("modified-changed", lambda b: self.update_title())
+        self.buf.connect("mark-set", lambda *a: self.update_status())
+        self.buf.connect("changed", lambda b: self.update_status())
+
+        self.view = GtkSource.View(buffer=self.buf, monospace=True, show_line_numbers=True,
+                                   highlight_current_line=True, auto_indent=True, tab_width=4,
+                                   insert_spaces_instead_of_tabs=True, smart_backspace=True,
+                                   wrap_mode=Gtk.WrapMode.WORD_CHAR, top_margin=10, bottom_margin=40,
+                                   left_margin=8, right_margin=12)
+        self.view.add_css_class("notes-view")
+        sc = Gtk.ScrolledWindow(vexpand=True, child=self.view)
+
+        # find and replace
+        self.search_settings = GtkSource.SearchSettings(wrap_around=True)
+        self.search_ctx = GtkSource.SearchContext(buffer=self.buf, settings=self.search_settings)
+        self.find = Gtk.SearchEntry(placeholder_text="Find", hexpand=True)
+        self.find.connect("search-changed", lambda e: self.search_settings.set_search_text(e.get_text() or None))
+        self.find.connect("activate", lambda e: self.find_next(True))
+        self.find.connect("next-match", lambda e: self.find_next(True))
+        self.find.connect("previous-match", lambda e: self.find_next(False))
+        self.find.connect("stop-search", lambda e: self.hide_find())
+        self.repl = Gtk.Entry(placeholder_text="Replace with", hexpand=True)
+        self.repl.connect("activate", lambda e: self.replace(False))
+        self.repl_box = Gtk.Box(spacing=6, visible=False)
+        self.repl_box.append(self.repl)
+        b1 = Gtk.Button(label="Replace")
+        b1.connect("clicked", lambda b: self.replace(False))
+        b2 = Gtk.Button(label="All")
+        b2.connect("clicked", lambda b: self.replace(True))
+        self.repl_box.append(b1)
+        self.repl_box.append(b2)
+        self.count = Gtk.Label(css_classes=["dim"])
+        self.search_ctx.connect("notify::occurrences-count", lambda *a: self.update_count())
+        frow = Gtk.Box(spacing=8)
+        frow.append(self.find)
+        frow.append(self.count)
+        fbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        fbox.append(frow)
+        fbox.append(self.repl_box)
+        self.findbar = Gtk.SearchBar(child=Adw.Clamp(child=fbox, maximum_size=640))
+        self.findbar.connect_entry(self.find)
+
+        hb = Adw.HeaderBar()
+        for icon, tip, act in [("document-new-symbolic", "New (Ctrl+N)", "app.new"),
+                               ("document-open-symbolic", "Open (Ctrl+O)", "win.open")]:
+            hb.pack_start(Gtk.Button(icon_name=icon, tooltip_text=tip, action_name=act))
+        self.title = Adw.WindowTitle()
+        hb.set_title_widget(self.title)
+        menu = Gio.Menu()
+        m1 = Gio.Menu()
+        m1.append("Save As…", "win.saveas")
+        m1.append("Find and Replace", "win.replace")
+        m1.append("Go to Line…", "win.goto")
+        menu.append_section(None, m1)
+        m2 = Gio.Menu()
+        m2.append("Wrap Long Lines", "win.wrap")
+        m2.append("Line Numbers", "win.numbers")
+        menu.append_section(None, m2)
+        hb.pack_end(Gtk.MenuButton(icon_name="open-menu-symbolic", menu_model=menu))
+        self.save_btn = Gtk.Button(label="Save", action_name="win.save", tooltip_text="Save (Ctrl+S)", css_classes=["suggested-action"])
+        hb.pack_end(self.save_btn)
+
+        self.status = Gtk.Label(xalign=0, hexpand=True, css_classes=["statusbar"])
+        tv = Adw.ToolbarView()
+        tv.add_top_bar(hb)
+        tv.add_top_bar(self.findbar)
+        self.toasts = Adw.ToastOverlay(child=sc)
+        tv.set_content(self.toasts)
+        tv.add_bottom_bar(self.status)
+        self.set_content(tv)
+        self.actions(app)
+        self.apply_font()
+        self.connect("close-request", self.on_close)
+        if file is not None:
+            self.load(file)
+        self.update_title()
+        self.update_status()
+        self.view.grab_focus()
+
+    # ---------------------------------------------------------- actions
+    def actions(self, app):
+        def add(name, cb, keys=()):
+            a = Gio.SimpleAction.new(name, None)
+            a.connect("activate", lambda *_: cb())
+            self.add_action(a)
+            if keys:
+                app.set_accels_for_action(f"win.{name}", list(keys))
+
+        add("open", self.open_dialog, ["<Ctrl>o"])
+        add("save", self.save, ["<Ctrl>s"])
+        add("saveas", self.save_as, ["<Ctrl><Shift>s"])
+        add("find", self.show_find, ["<Ctrl>f"])
+        add("replace", lambda: self.show_find(True), ["<Ctrl>h"])
+        add("goto", self.goto_line, ["<Ctrl>l"])
+        add("close", self.close, ["<Ctrl>w"])
+        add("bigger", lambda: self.zoom(1), ["<Ctrl>plus", "<Ctrl>equal", "<Ctrl>KP_Add"])
+        add("smaller", lambda: self.zoom(-1), ["<Ctrl>minus", "<Ctrl>KP_Subtract"])
+        add("normal", lambda: self.zoom(0), ["<Ctrl>0"])
+        for name, prop, on in [("wrap", "wrap", True), ("numbers", "numbers", True)]:
+            a = Gio.SimpleAction.new_stateful(name, None, GLib.Variant.new_boolean(on))
+            a.connect("change-state", self.on_toggle)
+            self.add_action(a)
+
+    def on_toggle(self, a, v):
+        a.set_state(v)
+        on = v.get_boolean()
+        if a.get_name() == "wrap":
+            self.view.set_wrap_mode(Gtk.WrapMode.WORD_CHAR if on else Gtk.WrapMode.NONE)
+        else:
+            self.view.set_show_line_numbers(on)
+
+    def zoom(self, d):
+        Window.font_pt = 11 if d == 0 else max(7, min(32, Window.font_pt + d))
+        self.apply_font()
+
+    def apply_font(self):
+        p = Gtk.CssProvider()
+        p.load_from_string(f"textview.notes-view {{ font-size: {Window.font_pt}pt; }}")
+        Gtk.StyleContext.add_provider_for_display(self.get_display(), p, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
+
+    # ---------------------------------------------------------- files
+    def load(self, f):
+        path = f.get_path()
+        try:
+            if path and os.path.getsize(path) > BIG:
+                return ui.toast(self.toasts, "That file is too big to open here (over 20 MB)")
+            ok, data, _ = f.load_contents(None)
+        except GLib.Error as e:
+            if e.matches(Gio.io_error_quark(), Gio.IOErrorEnum.NOT_FOUND):
+                # a new file under that name: written on the first save
+                self.file = f
+                self.set_language()
+                return
+            return ui.toast(self.toasts, e.message)
+        if b"\0" in data[:8192]:
+            return ui.toast(self.toasts, "That isn't text: open it with another app")
+        text = data.decode("utf-8", errors="replace")
+        self.buf.begin_irreversible_action()
+        self.buf.set_text(text)
+        self.buf.end_irreversible_action()
+        self.buf.set_modified(False)
+        self.buf.place_cursor(self.buf.get_start_iter())
+        self.file = f
+        self.set_language()
+        self.update_title()
+        Gtk.RecentManager.get_default().add_item(f.get_uri())
+
+    def set_language(self):
+        lm = GtkSource.LanguageManager.get_default()
+        name = self.file.get_basename() if self.file else None
+        self.buf.set_language(lm.guess_language(name, None) if name else None)
+        self.update_status()
+
+    def open_dialog(self):
+        d = Gtk.FileDialog(title="Open")
+        if self.file and self.file.get_parent():
+            d.set_initial_folder(self.file.get_parent())
+
+        def done(dlg, res):
+            try:
+                f = dlg.open_finish(res)
+            except GLib.Error:
+                return
+            # an empty, untouched window takes it; else a new window
+            if self.file is None and not self.buf.get_modified() and self.buf.get_char_count() == 0:
+                self.load(f)
+            else:
+                Window(self.get_application(), f).present()
+
+        d.open(self, None, done)
+
+    def save(self, then=None):
+        if self.file is None:
+            return self.save_as(then)
+        text = self.buf.get_text(self.buf.get_start_iter(), self.buf.get_end_iter(), True)
+        try:
+            # whole or not at all: GIO writes a temporary file and renames it over the old one
+            self.file.replace_contents(text.encode(), None, False, Gio.FileCreateFlags.NONE, None)
+        except GLib.Error as e:
+            return ui.toast(self.toasts, e.message)
+        self.buf.set_modified(False)
+        ui.toast(self.toasts, f"Saved {self.file.get_basename()}")
+        if then:
+            then()
+
+    def save_as(self, then=None):
+        d = Gtk.FileDialog(title="Save As", initial_name=self.file.get_basename() if self.file else "Untitled.txt")
+        if self.file and self.file.get_parent():
+            d.set_initial_folder(self.file.get_parent())
+
+        def done(dlg, res):
+            try:
+                f = dlg.save_finish(res)
+            except GLib.Error:
+                return
+            self.file = f
+            self.set_language()
+            self.save(then)
+
+        d.save(self, None, done)
+
+    def on_close(self, *a):
+        if self.closing_ok or not self.buf.get_modified():
+            return False
+        dlg = Adw.AlertDialog(heading="Save the changes?", body=f"“{self.name()}” has changes that aren't saved.")
+        dlg.add_response("cancel", "Cancel")
+        dlg.add_response("discard", "Don't Save")
+        dlg.add_response("save", "Save")
+        dlg.set_response_appearance("discard", Adw.ResponseAppearance.DESTRUCTIVE)
+        dlg.set_response_appearance("save", Adw.ResponseAppearance.SUGGESTED)
+        dlg.set_default_response("save")
+        dlg.set_close_response("cancel")
+
+        def picked(d, res):
+            r = d.choose_finish(res)
+            if r == "discard":
+                self.closing_ok = True
+                self.close()
+            elif r == "save":
+                self.save(then=lambda: (setattr(self, "closing_ok", True), self.close()))
+
+        dlg.choose(self, None, picked)
+        return True
+
+    # ---------------------------------------------------------- finding
+    def show_find(self, replace=False):
+        self.repl_box.set_visible(replace)
+        self.findbar.set_search_mode(True)
+        sel = self.buf.get_selection_bounds()
+        if sel and sel[0].get_line() == sel[1].get_line():
+            self.find.set_text(self.buf.get_text(sel[0], sel[1], False))
+        self.find.grab_focus()
+
+    def hide_find(self):
+        self.findbar.set_search_mode(False)
+        self.search_settings.set_search_text(None)
+        self.view.grab_focus()
+
+    def find_next(self, forward):
+        ins = self.buf.get_iter_at_mark(self.buf.get_insert())
+        if forward:
+            sel = self.buf.get_selection_bounds()
+            if sel:
+                ins = sel[1]
+            ok, a, b, _ = self.search_ctx.forward(ins)
+        else:
+            ok, a, b, _ = self.search_ctx.backward(ins)
+        if ok:
+            self.buf.select_range(a, b)
+            self.view.scroll_to_iter(a, 0.2, False, 0, 0)
+
+    def replace(self, every):
+        if not self.find.get_text():
+            return
+        new = self.repl.get_text()
+        if every:
+            n = self.search_ctx.replace_all(new, -1)
+            ui.toast(self.toasts, f"{n} replaced")
+            return
+        sel = self.buf.get_selection_bounds()
+        if sel:
+            try:
+                self.search_ctx.replace(sel[0], sel[1], new, -1)
+            except GLib.Error:
+                pass
+        self.find_next(True)
+
+    def update_count(self):
+        n = self.search_ctx.get_occurrences_count()
+        self.count.set_label("" if n < 0 or not self.find.get_text() else ("none" if n == 0 else f"{n} found"))
+
+    def goto_line(self):
+        dlg = Adw.AlertDialog(heading="Go to line")
+        e = Gtk.SpinButton.new_with_range(1, max(1, self.buf.get_line_count()), 1)
+        e.set_value(self.buf.get_iter_at_mark(self.buf.get_insert()).get_line() + 1)
+        e.set_activates_default(True)
+        dlg.set_extra_child(e)
+        dlg.add_response("cancel", "Cancel")
+        dlg.add_response("go", "Go")
+        dlg.set_default_response("go")
+        dlg.set_close_response("cancel")
+
+        def picked(d, res):
+            if d.choose_finish(res) == "go":
+                ok, it = self.buf.get_iter_at_line(int(e.get_value()) - 1)
+                self.buf.place_cursor(it)
+                self.view.scroll_to_iter(it, 0.3, False, 0, 0)
+                self.view.grab_focus()
+
+        dlg.choose(self, None, picked)
+
+    # ---------------------------------------------------------- how it stands
+    def name(self):
+        return self.file.get_basename() if self.file else "Untitled"
+
+    def update_title(self):
+        if not hasattr(self, "save_btn"):
+            return
+        changed = self.buf.get_modified()
+        self.title.set_title(("• " if changed else "") + self.name())
+        where = self.file.get_parent().get_path() if self.file and self.file.get_parent() else ""
+        home = GLib.get_home_dir()
+        self.title.set_subtitle(where.replace(home, "~", 1) if where else "not saved yet")
+        self.set_title(f"{self.name()} — Notes")
+        self.save_btn.set_sensitive(changed or self.file is None)
+
+    def update_status(self):
+        if not hasattr(self, "status"):
+            return
+        it = self.buf.get_iter_at_mark(self.buf.get_insert())
+        text = self.buf.get_text(self.buf.get_start_iter(), self.buf.get_end_iter(), False) if self.buf.get_char_count() < 2_000_000 else ""
+        words = len(text.split())
+        lang = self.buf.get_language()
+        parts = [f"Line {it.get_line() + 1}, column {it.get_line_offset() + 1}",
+                 f"{words} words" if words != 1 else "1 word",
+                 lang.get_name() if lang else "Plain text"]
+        self.status.set_label("   ·   ".join(parts))
+
+
+CSS = """
+textview.notes-view { font-family: "JetBrainsMono Nerd Font", "JetBrains Mono", monospace; }
+textview.notes-view border.left { background: #0b0b0d; }
+"""
+
+
+class App(Adw.Application):
+    def __init__(self):
+        super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_OPEN | Gio.ApplicationFlags.NON_UNIQUE)
+
+    def do_startup(self):
+        Adw.Application.do_startup(self)
+        accent = ui.start(self, CSS)
+        self.scheme = write_scheme(accent)
+        new = Gio.SimpleAction.new("new", None)
+        new.connect("activate", lambda *a: Window(self).present())
+        self.add_action(new)
+        self.set_accels_for_action("app.new", ["<Ctrl>n"])
+
+    def do_activate(self):
+        Window(self).present()
+
+    def do_open(self, files, n, hint):
+        for f in files:
+            Window(self, f).present()
+
+
+if __name__ == "__main__":
+    sys.exit(App().run(sys.argv))

@@ -1,0 +1,73 @@
+# Glyde OS: the desktop (the Glyde compositor, its session, its own apps) and what it needs.
+# Built from this repository as it is (no download):
+#   cd packaging/glyde && makepkg -s
+# The ISO (iso/build.sh) builds it into its own package repository.
+pkgname=glyde
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Glyde OS: a desktop built like the cockpit of a car driving at night, with AXEL"
+arch=(x86_64)
+url="https://github.com/Nightdrive-Os"
+license=(GPL-3.0-or-later)
+depends=(
+    # the compositor
+    mesa libinput libxkbcommon seatd systemd-libs libdrm glib2 fontconfig noto-fonts ttf-orbitron
+    xwayland-satellite xdg-desktop-portal xdg-desktop-portal-gtk polkit polkit-gnome gnome-keyring
+    hyprlock brightnessctl wl-clipboard xdg-utils curl pciutils util-linux
+    # sound, network, bluetooth
+    pipewire pipewire-pulse wireplumber libpulse networkmanager bluez bluez-utils
+    # its terminal and the PC's facts
+    foot fastfetch imagemagick librsvg
+    # its apps
+    python python-gobject gtk4 libadwaita gtksourceview5 gstreamer gst-plugins-base gst-plugins-good
+    # Glyde Browser: the engine, every common video format, and video decoded on the GPU
+    webkitgtk-6.0 gst-libav gst-plugin-va
+    papirus-icon-theme adwaita-icon-theme
+    # the store and the updates
+    flatpak archlinux-appstream-data pacman-contrib fakeroot
+    # the usual folders (Documents, Pictures…), made at every login if missing
+    xdg-user-dirs
+    # AXEL hears (his voice itself is downloaded per account); sound in real time; the battery
+    whisper-cpp rtkit upower
+    # the way in: login screen and boot splash (set up by glyde-setup-boot)
+    greetd greetd-agreety plymouth
+)
+makedepends=(cargo git)
+optdepends=('claude-code: AXEL thinks with your Claude login'
+            'intel-media-driver: GPU video decoding on Intel graphics (Broadwell and newer)')
+
+# the repository this file lives in
+_src() { cd "$startdir/../.." && pwd; }
+
+pkgver() {
+    cd "$(_src)"
+    printf "0.1.r%s.%s" "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+}
+
+build() {
+    # an already built compositor (GLYDE_PREBUILT=path): for trying the ISO quickly
+    if [ -n "${GLYDE_PREBUILT:-}" ]; then
+        install -Dm755 "$GLYDE_PREBUILT" "$srcdir/target/release/glyde"
+        return
+    fi
+    cd "$(_src)/compositor"
+    export CARGO_TARGET_DIR="$srcdir/target"
+    nice -n 19 cargo build --release --locked -j "${GLYDE_JOBS:-5}"
+}
+
+package() {
+    local src; src="$(_src)"
+    DESTDIR="$pkgdir" GLYDE_BIN="$srcdir/target/release/glyde" "$src/tools/install.sh" >/dev/null
+    # what sets up the boot menu, the splash and the login screen on an installed PC
+    install -d "$pkgdir/usr/local/share/glyde/setup/tools" "$pkgdir/usr/local/share/glyde/setup/look"
+    install -m755 "$src/tools/install-boot.sh" "$pkgdir/usr/local/share/glyde/setup/tools/"
+    # AXEL's voice: downloaded per account when it's set up (Settings > AXEL), never shipped
+    install -m755 "$src/tools/voice-setup.sh" "$src/tools/axel-say.py" "$pkgdir/usr/local/share/glyde/setup/tools/"
+    install -m755 "$src/look/make-splash.sh" "$pkgdir/usr/local/share/glyde/setup/look/"
+    cp -r "$src/look/plymouth" "$pkgdir/usr/local/share/glyde/setup/look/"
+    install -Dm644 "$src/look/logo/glyde-logo.svg" "$pkgdir/usr/local/share/glyde/glyde-logo.svg"
+    install -Dm644 "$src/look/logo/glyde-mark.svg" "$pkgdir/usr/local/share/glyde/glyde-mark.svg"
+    install -Dm644 "$src/CREDITS.md" "$pkgdir/usr/share/doc/glyde/CREDITS.md"
+    # the wallpapers that come with Glyde, and who took the photographs
+    install -Dm644 -t "$pkgdir/usr/share/backgrounds/glyde" "$src"/look/wallpapers/*.jpg "$src/look/wallpapers/CREDITS.txt"
+}

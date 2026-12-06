@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 660" width="512" height="660">
+  <!-- Glyde: the mark (glyde-mark.svg) and the word. ACCENT is replaced by the accent colour. -->
+<defs>
+    <clipPath id="tile"><rect x="16" y="16" width="480" height="480" rx="116"/></clipPath>
+    <clipPath id="sky"><rect x="0" y="0" width="512" height="268"/></clipPath>
+    <clipPath id="sun"><circle cx="256" cy="268" r="64"/></clipPath>
+    <linearGradient id="air" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#17171e"/>
+      <stop offset="1" stop-color="#0d0d11"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="256" cy="268" r="230" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="ACCENT" stop-opacity="0.75"/>
+      <stop offset="0.3" stop-color="ACCENT" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="ACCENT" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="ground" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#101015"/>
+      <stop offset="1" stop-color="#060608"/>
+    </linearGradient>
+    <linearGradient id="edge" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#e8e4e0" stop-opacity="0.15"/>
+      <stop offset="1" stop-color="#e8e4e0" stop-opacity="1"/>
+    </linearGradient>
+    <linearGradient id="dash" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="ACCENT" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="ACCENT" stop-opacity="1"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0.03"/>
+    </linearGradient>
+  </defs>
+  <g clip-path="url(#tile)">
+    <rect width="512" height="512" fill="url(#air)"/>
+    <rect width="512" height="512" fill="url(#glow)"/>
+    <!-- the sun, half risen -->
+    <g clip-path="url(#sky)">
+      <circle cx="256" cy="268" r="64" fill="ACCENT"/>
+      <g clip-path="url(#sun)" fill="#121217">
+        <rect x="180" y="226" width="152" height="5"/>
+        <rect x="180" y="242" width="152" height="7"/>
+        <rect x="180" y="257" width="152" height="9"/>
+      </g>
+    </g>
+    <!-- the land, and the road on it -->
+    <rect y="268" width="512" height="244" fill="url(#ground)"/>
+    <path d="M250 268 L262 268 L440 512 L72 512 Z" fill="#1a1a21"/>
+    <path d="M250 268 L253 268 L118 512 L84 512 Z" fill="url(#edge)"/>
+    <path d="M259 268 L262 268 L428 512 L394 512 Z" fill="url(#edge)"/>
+    <!-- the lines in the middle, nearer and bigger -->
+    <path d="M254.5 284 L257.5 284 L258.5 300 L253.5 300 Z" fill="url(#dash)"/>
+    <path d="M253 320 L259 320 L261 350 L251 350 Z" fill="url(#dash)"/>
+    <path d="M250 388 L262 388 L266 440 L246 440 Z" fill="url(#dash)"/>
+    <path d="M245 482 L267 482 L270 512 L242 512 Z" fill="url(#dash)"/>
+    <!-- the horizon, lit -->
+    <rect x="16" y="267" width="480" height="2" fill="ACCENT" opacity="0.9"/>
+  </g>
+  <rect x="17.5" y="17.5" width="477" height="477" rx="114.5" fill="none" stroke="url(#rim)" stroke-width="3"/>
+  <text x="256" y="626" text-anchor="middle" font-family="Orbitron" font-weight="500" font-size="84" letter-spacing="30" fill="#e8e4e0">GLYDE</text>
+</svg>

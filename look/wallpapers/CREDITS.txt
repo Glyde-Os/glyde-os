@@ -1,0 +1,66 @@
+Glyde OS wallpapers: credits
+
+The eight pictures of the road (Neon City, Dusk Road, Rain at Night, Sunrise, Golden Hour, Moonlit Lake, Evening
+Lake, Midday) are drawn by Glyde's Living Road (glyde bench, w=3840 h=2160) and are part of Glyde OS (GPL-3.0-or-later).
+
+The eleven photographs below come from Wikimedia Commons, each under its own free licence. They were
+resized and cropped to 3840x2160; nothing else was changed. Thank you to the photographers.
+
+Northern Lights over Lapland.jpg
+  Aurora borealis over Lapland (Unsplash).jpg
+  by Vincent Guth vingtcent, CC0
+  https://commons.wikimedia.org/wiki/File:Aurora_borealis_over_Lapland_(Unsplash).jpg
+
+Aurora over Saana.jpg
+  Aurora borealis over Saana fell.jpg
+  by WikiLucas00, CC BY-SA 4.0
+  https://commons.wikimedia.org/wiki/File:Aurora_borealis_over_Saana_fell.jpg
+
+Aurora Curtain over Levi.jpg
+  Aurora curtain and bands over Levi, Kittilä, Lapland, Finland, 2023 September.jpg
+  by Ximonic (Simo Räsänen), CC BY-SA 4.0
+  https://commons.wikimedia.org/wiki/File:Aurora_curtain_and_bands_over_Levi,_Kittil%C3%A4,_Lapland,_Finland,_2023_September.jpg
+
+Green Aurora over Levi.jpg
+  Green aurora curtain over Levi, Kittilä, Lapland, Finland, 2023 September.jpg
+  by Ximonic (Simo Räsänen), CC BY-SA 4.0
+  https://commons.wikimedia.org/wiki/File:Green_aurora_curtain_over_Levi,_Kittil%C3%A4,_Lapland,_Finland,_2023_September.jpg
+
+Koli.jpg
+  Koli National Park in Northern Karelia.jpg
+  by Enkonga100, CC BY-SA 4.0
+  https://commons.wikimedia.org/wiki/File:Koli_National_Park_in_Northern_Karelia.jpg
+
+Road by the Teno River.jpg
+  National road 970 and river Teno near Gistugurra, Utsjoki, Lapland, Finland, 2021 September.jpg
+  by Ximonic (Simo Räsänen), CC BY-SA 4.0
+  https://commons.wikimedia.org/wiki/File:National_road_970_and_river_Teno_near_Gistugurra,_Utsjoki,_Lapland,_Finland,_2021_September.jpg
+
+Outalampi Reflection.jpg
+  Outalampi at Luosto, Sodankylä, Lapland, Finland, 2021 September.jpg
+  by Ximonic (Simo Räsänen), CC BY-SA 4.0
+  https://commons.wikimedia.org/wiki/File:Outalampi_at_Luosto,_Sodankyl%C3%A4,_Lapland,_Finland,_2021_September.jpg
+
+Lake Sunset.jpg
+  Cloudy sunset over Finnish lake - 2026 1.jpg
+  by yrjö jyske, CC BY 4.0
+  https://commons.wikimedia.org/wiki/File:Cloudy_sunset_over_Finnish_lake_-_2026_1.jpg
+
+Iivaara in Winter.jpg
+  IIjärvi from Iivaara in winter.jpg
+  by Guillaume Baviere from Helsingborg, Sweden, CC BY 2.0
+  https://commons.wikimedia.org/wiki/File:IIj%C3%A4rvi_from_Iivaara_in_winter.jpg
+
+Misty Morning in Pallas.jpg
+  Misty Morning (26191963522).jpg
+  by Markus Trienke, CC BY-SA 2.0
+  https://commons.wikimedia.org/wiki/File:Misty_Morning_(26191963522).jpg
+
+Pallastunturi in Autumn.jpg
+  Pallastunturi and Hanhijärvi in Muonio, Lapland, Finland, 2023 September.jpg
+  by Ximonic (Simo Räsänen), CC BY-SA 4.0
+  https://commons.wikimedia.org/wiki/File:Pallastunturi_and_Hanhij%C3%A4rvi_in_Muonio,_Lapland,_Finland,_2023_September.jpg
+
+Licences: CC0 https://creativecommons.org/publicdomain/zero/1.0/
+          CC BY 2.0/4.0 https://creativecommons.org/licenses/by/4.0/
+          CC BY-SA 2.0/4.0 https://creativecommons.org/licenses/by-sa/4.0/ (the cropped picture keeps this licence)

@@ -1,0 +1,968 @@
+#!/usr/bin/env python3
+"""Install Glyde OS: the live USB's installer, in Glyde's look.
+
+Welcome (try or install) -> Region (language, keyboard, time zone) -> Internet -> Disk (erase,
+alongside another system, free space, a partition; encryption) -> You -> Extras -> Summary ->
+Installing (with tips) -> Done. The work is glyde-install's, as root through sudo (the live user
+may); this window asks, shows the steps and the log.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import threading
+import warnings
+
+sys.path[:0] = ["/usr/local/lib/glyde"]
+import glyde_ui as ui  # noqa: E402
+
+warnings.filterwarnings("ignore", category=DeprecationWarning)
+from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
+
+APP_ID = "os.glyde.Installer"
+BACKEND = "/usr/local/bin/glyde-install"
+GB = 1000 ** 3
+GLYDE_MIN = 20 * GB  # what Glyde should have at least (16 GB works; 20 leaves room for apps)
+LEAVE = 4 * GB  # free room left in a shrunk system above what it needs
+
+ACCENTS = [("red", "#ff2a1f"), ("amber", "#ff8c14"), ("gold", "#ffcc38"), ("lime", "#adff2e"),
+           ("green", "#33eb6b"), ("teal", "#1ae6bd"), ("cyan", "#1ac7ff"), ("blue", "#4580ff"),
+           ("ice", "#d1e0ff"), ("violet", "#a86bff"), ("magenta", "#f047ff"), ("pink", "#ff529e")]
+
+# a keyboard's likely time zone (a guess, changed freely)
+ZONE_OF_KEYS = {
+    "ee": "Europe/Tallinn", "fi": "Europe/Helsinki", "se": "Europe/Stockholm", "no": "Europe/Oslo",
+    "dk": "Europe/Copenhagen", "de": "Europe/Berlin", "at": "Europe/Vienna", "ch": "Europe/Zurich",
+    "fr": "Europe/Paris", "be": "Europe/Brussels", "nl": "Europe/Amsterdam", "gb": "Europe/London",
+    "ie": "Europe/Dublin", "es": "Europe/Madrid", "pt": "Europe/Lisbon", "it": "Europe/Rome",
+    "pl": "Europe/Warsaw", "cz": "Europe/Prague", "sk": "Europe/Bratislava", "hu": "Europe/Budapest",
+    "lv": "Europe/Riga", "lt": "Europe/Vilnius", "ua": "Europe/Kyiv", "ru": "Europe/Moscow",
+    "gr": "Europe/Athens", "tr": "Europe/Istanbul", "ro": "Europe/Bucharest", "bg": "Europe/Sofia",
+    "br": "America/Sao_Paulo", "jp": "Asia/Tokyo", "kr": "Asia/Seoul", "cn": "Asia/Shanghai",
+}
+
+TIPS = [
+    ("The drive line", "Super + Space, then type: an app, a file, a sum, a setting. Or a question for AXEL."),
+    ("AXEL", "Your co-pilot. Ask him anything in the drive line, or tell him what to do: “put Firefox and Notes side by side”."),
+    ("Get apps", "Type “get” and what you need in the drive line, or open the Glyde Store. Flathub's apps need no password."),
+    ("Seats", "Two apps side by side: the driver's seat and the passenger's. Super + P, or drag a tab."),
+    ("Trips", "Save the apps you have open as a trip, and set off on it again later with everything in its seat."),
+    ("The road", "Glyde drives on: day and night follow the clock, the weather follows the sky outside."),
+    ("Your colour", "Settings › Look changes the accent everywhere: the dash, the apps, the boot splash."),
+]
+
+STEPS = ["Welcome", "Region", "Internet", "Disk", "You", "Extras", "Summary", "Install"]
+
+CSS = """
+.inst-side { background: #0d0d10; border-right: 1px solid #1c1c22; padding: 30px 24px; }
+.inst-step { font-weight: 600; color: #5a5752; padding: 7px 0; }
+.inst-step.now { color: #f4f1ee; }
+.inst-step.done { color: #a7a09a; }
+.inst-dot { min-width: 10px; min-height: 10px; border-radius: 99px; background: #23232a; }
+.inst-dot.now { background: @A@; box-shadow: 0 0 12px @A@; }
+.inst-dot.done { background: alpha(@A@, 0.5); }
+.inst-big { font-weight: 800; font-size: 24pt; color: #f4f1ee; }
+.inst-huge { font-family: Orbitron, sans-serif; font-weight: 700; font-size: 34pt; letter-spacing: 6px; color: #f4f1ee; }
+.inst-lead { font-size: 11.5pt; color: #a7a09a; }
+.inst-card { background: #15151a; border-radius: 14px; padding: 14px 18px; box-shadow: inset 0 0 0 1px #23232a; }
+.inst-card:hover { background: #1a1a21; }
+.inst-card:checked { box-shadow: inset 0 0 0 2px @A@; background: alpha(@A@, 0.08); }
+.inst-card:disabled { opacity: 0.4; }
+.inst-title { font-weight: 700; font-size: 11pt; color: #e8e4e0; }
+.inst-warn { color: #ffb347; font-weight: 600; }
+.inst-bad { color: #ff7a70; font-weight: 600; }
+.inst-go { background: @A@; color: #0b0b0d; font-weight: 800; border-radius: 99px; padding: 8px 28px; }
+.inst-go:disabled { background: #23232a; color: #5a5752; }
+.inst-back { border-radius: 99px; padding: 8px 22px; font-weight: 700; }
+.inst-swatch { min-width: 32px; min-height: 32px; border-radius: 99px; padding: 0; }
+.inst-swatch:checked { box-shadow: 0 0 0 3px #0b0b0d, 0 0 0 5px #f4f1ee; }
+.inst-log { font-family: monospace; font-size: 8.5pt; color: #8a837d; background: #0d0d10; padding: 10px; }
+.inst-tip { background: linear-gradient(135deg, alpha(@A@, 0.13), #15151a 60%); border-radius: 16px; padding: 24px 26px;
+            box-shadow: inset 0 0 0 1px #23232a; }
+.inst-tip-title { font-family: Orbitron, sans-serif; font-weight: 700; letter-spacing: 3px; font-size: 10pt; color: @A@; }
+.inst-row-key { color: #79736e; }
+.inst-row-val { color: #e8e4e0; font-weight: 600; }
+.inst-share-other { background: #4a4a55; border-radius: 6px 0 0 6px; min-height: 30px; }
+.inst-share-glyde { background: @A@; border-radius: 0 6px 6px 0; min-height: 30px; }
+progressbar.inst-bar trough { min-height: 8px; border-radius: 4px; background: #1c1c22; }
+progressbar.inst-bar progress { min-height: 8px; border-radius: 4px; background: @A@; }
+.inst-bottom { padding: 14px 28px; border-top: 1px solid #1c1c22; background: #0d0d10; }
+"""
+
+
+def human(n):
+    n = float(n)
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if n < 1000 or unit == "TB":
+            return f"{n:.0f} {unit}" if n >= 100 or unit in ("B", "KB") else f"{n:.1f} {unit}".replace(".0 ", " ")
+        n /= 1000
+    return str(n)
+
+
+def run(cmd, timeout=60):
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def layouts():
+    out, on = [], False
+    try:
+        with open("/usr/share/X11/xkb/rules/base.lst") as f:
+            for ln in f:
+                if ln.startswith("!"):
+                    on = ln.strip() == "! layout"
+                    continue
+                if on and ln.strip():
+                    code, _, name = ln.strip().partition(" ")
+                    out.append((code, name.strip()))
+    except OSError:
+        out = [("us", "English (US)")]
+    return sorted(out, key=lambda c: c[1].lower())
+
+
+def languages():
+    """[(locale, "Estonian (Estonia)")]: the UTF-8 locales glibc has, by their own names."""
+    out = []
+    try:
+        supported = [ln.split()[0] for ln in open("/usr/share/i18n/SUPPORTED") if ln.strip().endswith(" UTF-8")]
+    except OSError:
+        return [("en_US.UTF-8", "English (United States)")]
+    for loc in supported:
+        base = loc.split(".")[0]
+        name = loc
+        try:
+            text = open(f"/usr/share/i18n/locales/{base.split('@')[0]}", errors="replace").read()
+            lang = re.search(r'^language\s+"([^"]+)"', text, re.M)
+            terr = re.search(r'^territory\s+"([^"]+)"', text, re.M)
+            if lang:
+                name = lang.group(1) + (f" ({terr.group(1)})" if terr else "")
+                if "@" in base:
+                    name += f" · {base.split('@')[1]}"
+        except OSError:
+            pass
+        out.append((loc, name))
+    return sorted(out, key=lambda x: x[1].lower())
+
+
+def zones():
+    return run(["timedatectl", "list-timezones"], 10).split() or ["UTC"]
+
+
+def online():
+    return run(["nmcli", "-t", "networking", "connectivity", "check"], 8).strip() == "full"
+
+
+def nvidia():
+    """None (no NVIDIA card), "new" (Turing and later: GTX 16xx, RTX 20xx and newer, which NVIDIA's open
+    driver supports) or "old" (GTX 10xx and before: the driver that comes with Linux, nouveau, stays)."""
+    import re
+    kind = None
+    for ln in run(["lspci", "-nn"]).splitlines():
+        if not (("VGA" in ln or "3D" in ln) and "NVIDIA" in ln.upper()):
+            continue
+        m = re.search(r"\[10de:([0-9a-fA-F]{4})\]", ln)
+        # Turing's chips start at 1e00 (TU102); Ampere, Ada and Blackwell come after
+        if m and int(m.group(1), 16) >= 0x1E00:
+            return "new"
+        kind = "old"
+    return kind
+
+
+def logo(name, width):
+    """Glyde's logo in the accent, as a picture `width` pixels wide (the SVG has ACCENT in it)."""
+    src = f"/usr/local/share/glyde/{name}.svg"
+    out = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), f"glyde-installer-{name}-{width}.png")
+    try:
+        with open(src) as f:
+            svg = f.read().replace("ACCENT", ui.accent_hex())
+        tmp = out + ".svg"
+        with open(tmp, "w") as f:
+            f.write(svg)
+        subprocess.run(["rsvg-convert", "-w", str(width), "-o", out, tmp], check=True, capture_output=True)
+        pic = Gtk.Picture.new_for_filename(out)
+        pic.set_can_shrink(False)
+        pic.set_halign(Gtk.Align.CENTER)
+        return pic
+    except (OSError, subprocess.CalledProcessError):
+        return None
+
+
+def glyde(*args):
+    try:
+        subprocess.Popen(["glyde", "msg", *args], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        pass
+
+
+def dropdown(strings):
+    return Gtk.DropDown(model=Gtk.StringList.new(strings), enable_search=True,
+                        expression=Gtk.PropertyExpression.new(Gtk.StringObject, None, "string"))
+
+
+def clear(box):
+    c = box.get_first_child()
+    while c:
+        n = c.get_next_sibling()
+        box.remove(c)
+        c = n
+
+
+def describe(p):
+    """"Windows 11 · 230 GB" for a partition."""
+    what = p["os"] or p["label"] or (p["fs"].upper() if p["fs"] else "Unknown")
+    if p["esp"]:
+        what = "EFI system"
+    return f"{p['path']}  ·  {what}  ·  {human(p['size'])}"
+
+
+class Window(Adw.ApplicationWindow):
+    def __init__(self, app):
+        super().__init__(application=app)
+        self.add_css_class("glyde")
+        self.set_title("Install Glyde OS")
+        self.set_default_size(1120, 760)
+        self.step = 0
+        self.probe = None
+        self.disk = None
+        self.mode = "erase"
+        self.accent = "red"
+        self.installing = False
+        self.zone_touched = False
+
+        side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, css_classes=["inst-side"])
+        mark = logo("glyde-mark", 56)
+        if mark:
+            mark.set_halign(Gtk.Align.START)
+            side.append(mark)
+        side.append(Gtk.Label(label="GLYDE OS", xalign=0, css_classes=["brand-small"], margin_top=10, margin_bottom=24))
+        self.marks = []
+        for name in STEPS:
+            row = Gtk.Box(spacing=12)
+            dot = Gtk.Box(css_classes=["inst-dot"], valign=Gtk.Align.CENTER)
+            lab = Gtk.Label(label=name, xalign=0, css_classes=["inst-step"])
+            row.append(dot)
+            row.append(lab)
+            side.append(row)
+            self.marks.append((dot, lab))
+        side.set_size_request(210, -1)
+
+        self.pages = Gtk.Stack(transition_type=Gtk.StackTransitionType.SLIDE_LEFT_RIGHT, transition_duration=240, hexpand=True, vexpand=True)
+        for i, make in enumerate([self.page_welcome, self.page_region, self.page_internet, self.page_disk,
+                                  self.page_you, self.page_extras, self.page_summary, self.page_install]):
+            self.pages.add_named(make(), str(i))
+
+        self.back = Gtk.Button(label="Back", css_classes=["inst-back"])
+        self.back.connect("clicked", lambda b: self.go(self.step - 1))
+        self.next = Gtk.Button(label="Next", css_classes=["inst-go"])
+        self.next.connect("clicked", lambda b: self.forward())
+        self.bottom = Gtk.Box(spacing=10, css_classes=["inst-bottom"])
+        self.bottom.append(self.back)
+        self.bottom.append(Gtk.Box(hexpand=True))
+        self.bottom.append(self.next)
+
+        right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        right.append(self.pages)
+        right.append(self.bottom)
+        body = Gtk.Box()
+        body.append(side)
+        body.append(right)
+        tv = Adw.ToolbarView()
+        tv.add_top_bar(Adw.HeaderBar(show_title=False))
+        self.toasts = Adw.ToastOverlay(child=body)
+        tv.set_content(self.toasts)
+        self.set_content(tv)
+        self.connect("close-request", lambda w: self.installing)
+        # the disks are looked at once, early (other systems take a few seconds to find)
+        threading.Thread(target=self.load_probe, daemon=True).start()
+        self.go(0)
+
+    # ------------------------------------------------------------ frame
+    def page(self, title, lead=None):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin_top=34, margin_bottom=24, margin_start=44, margin_end=44)
+        if title:
+            box.append(Gtk.Label(label=title, xalign=0, wrap=True, css_classes=["inst-big"]))
+        if lead:
+            box.append(Gtk.Label(label=lead, xalign=0, wrap=True, css_classes=["inst-lead"], margin_bottom=14))
+        return box
+
+    def scroll(self, box):
+        return Gtk.ScrolledWindow(child=Adw.Clamp(child=box, maximum_size=780, tightening_threshold=620), hscrollbar_policy=Gtk.PolicyType.NEVER)
+
+    def caps(self, text, top=16):
+        return Gtk.Label(label=text.upper(), xalign=0, css_classes=["caps"], margin_top=top)
+
+    def go(self, i):
+        if i < 0 or i >= len(STEPS):
+            return
+        self.step = i
+        self.pages.set_visible_child_name(str(i))
+        for k, (dot, lab) in enumerate(self.marks):
+            for w in (dot, lab):
+                w.remove_css_class("now")
+                w.remove_css_class("done")
+                if k == i:
+                    w.add_css_class("now")
+                elif k < i:
+                    w.add_css_class("done")
+        self.bottom.set_visible(0 < i < 7)
+        self.back.set_visible(0 < i < 7)
+        self.next.set_label("Erase and install" if i == 6 and self.mode == "erase" else "Install" if i == 6 else "Next")
+        self.next.set_sensitive(True)
+        if i == 2:
+            self.check_net()
+        elif i == 3:
+            self.show_disks()
+        elif i == 4:
+            self.name.grab_focus()
+            self.check_you()
+        elif i == 6:
+            self.fill_summary()
+
+    def forward(self):
+        if self.step == 6:
+            self.confirm()
+        else:
+            self.go(self.step + 1)
+
+    # ------------------------------------------------------------ 0 welcome
+    def page_welcome(self):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, valign=Gtk.Align.CENTER, halign=Gtk.Align.CENTER, vexpand=True)
+        pic = logo("glyde-logo", 170)
+        if pic:
+            box.append(pic)
+        box.append(Gtk.Label(label="Welcome", css_classes=["inst-big"], margin_top=14))
+        box.append(Gtk.Label(label="Glyde runs from the USB stick now: nothing on this computer has changed.\n"
+                             "Try it first, or install it.", justify=Gtk.Justification.CENTER, css_classes=["inst-lead"]))
+        row = Gtk.Box(spacing=14, halign=Gtk.Align.CENTER, margin_top=22)
+        t = Gtk.Button(label="Try Glyde", css_classes=["inst-back"])
+        t.connect("clicked", lambda b: self.try_first())
+        i = Gtk.Button(label="Install Glyde", css_classes=["inst-go"])
+        i.connect("clicked", lambda b: self.go(1))
+        row.append(t)
+        row.append(i)
+        box.append(row)
+        return box
+
+    def try_first(self):
+        glyde("say", "The installer is in the drive line: type “install”")
+        self.close()
+
+    # ------------------------------------------------------------ 1 region
+    def page_region(self):
+        box = self.page("Language and region", "Apps speak this language where they can (Glyde itself speaks English).")
+        box.append(self.caps("Language", 4))
+        self.langs = languages()
+        self.lang = dropdown([n for _, n in self.langs])
+        codes = [c for c, _ in self.langs]
+        self.lang.set_selected(codes.index("en_US.UTF-8") if "en_US.UTF-8" in codes else 0)
+        box.append(self.lang)
+        box.append(self.caps("Keyboard"))
+        self.layouts = layouts()
+        self.kb = dropdown([f"{n}  ({c})" for c, n in self.layouts])
+        kcodes = [c for c, _ in self.layouts]
+        self.kb.set_selected(kcodes.index("us") if "us" in kcodes else 0)
+        self.kb.connect("notify::selected", lambda *a: self.keys_changed())
+        box.append(self.kb)
+        box.append(Gtk.Entry(placeholder_text="Try the keys here", margin_top=4))
+        box.append(self.caps("Time zone"))
+        self.zones = zones()
+        here = ""
+        try:
+            here = os.path.realpath("/etc/localtime").split("zoneinfo/", 1)[1]
+        except (IndexError, OSError):
+            pass
+        self.zone = dropdown(self.zones)
+        self.zone.set_selected(self.zones.index(here) if here in self.zones else self.zones.index("UTC") if "UTC" in self.zones else 0)
+        self.zone.connect("notify::selected", lambda *a: setattr(self, "zone_touched", self.zone_touched or self.step == 1 and not self._setting_zone))
+        self._setting_zone = False
+        box.append(self.zone)
+        return self.scroll(box)
+
+    def keys(self):
+        i = self.kb.get_selected()
+        return self.layouts[i][0] if 0 <= i < len(self.layouts) else "us"
+
+    def keys_changed(self):
+        k = self.keys()
+        glyde("keyboard", k)
+        z = ZONE_OF_KEYS.get(k)
+        if z and z in self.zones and not self.zone_touched:
+            self._setting_zone = True
+            self.zone.set_selected(self.zones.index(z))
+            self._setting_zone = False
+
+    def locale(self):
+        i = self.lang.get_selected()
+        return self.langs[i][0] if 0 <= i < len(self.langs) else "en_US.UTF-8"
+
+    # ------------------------------------------------------------ 2 internet
+    def page_internet(self):
+        box = self.page("The internet", "Glyde gets the newest Arch Linux while it installs, so it needs the internet.")
+        self.net_state = Gtk.Label(xalign=0, wrap=True, css_classes=["inst-lead"])
+        box.append(self.net_state)
+        row = Gtk.Box(spacing=10, margin_top=14)
+        wifi = Gtk.Button(label="Choose a Wi-Fi network", css_classes=["inst-back"])
+        wifi.connect("clicked", lambda b: glyde("wifi"))
+        again = Gtk.Button(label="Look again", css_classes=["inst-back"])
+        again.connect("clicked", lambda b: self.check_net())
+        row.append(wifi)
+        row.append(again)
+        box.append(row)
+        box.append(Gtk.Label(label="The Wi-Fi list opens in the drive line at the bottom of the screen: pick a network, "
+                             "type its password there, Enter.", xalign=0, wrap=True, css_classes=["faint"], margin_top=10))
+        return self.scroll(box)
+
+    def check_net(self):
+        self.net_state.set_label("Looking…")
+        self.next.set_sensitive(False)
+        threading.Thread(target=lambda: GLib.idle_add(self.net_done, online()), daemon=True).start()
+        if not getattr(self, "net_timer", None):
+            self.net_timer = GLib.timeout_add_seconds(4, self.net_tick)
+
+    def net_tick(self):
+        if self.step != 2:
+            self.net_timer = None
+            return False
+        threading.Thread(target=lambda: GLib.idle_add(self.net_done, online()), daemon=True).start()
+        return True
+
+    def net_done(self, ok):
+        if self.step != 2:
+            return
+        self.net_state.set_label("Connected." if ok else "Not connected yet: plug in a cable, or choose a Wi-Fi network.")
+        self.net_state.set_css_classes(["inst-lead"] if ok else ["inst-warn"])
+        self.next.set_sensitive(ok)
+
+    # ------------------------------------------------------------ 3 disk
+    def load_probe(self):
+        out = run(["sudo", "-n", BACKEND, "--probe"], 120)
+        try:
+            p = json.loads(out)
+        except ValueError:
+            p = {"uefi": os.path.isdir("/sys/firmware/efi"), "disks": []}
+        GLib.idle_add(self.probed, p)
+
+    def probed(self, p):
+        self.probe = p
+        if self.step == 3:
+            self.show_disks()
+
+    def page_disk(self):
+        box = self.page("Where Glyde goes", None)
+        self.disk_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        box.append(self.disk_box)
+        return self.scroll(box)
+
+    def show_disks(self):
+        clear(self.disk_box)
+        if self.probe is None:
+            row = Gtk.Box(spacing=10)
+            row.append(Gtk.Spinner(spinning=True))
+            row.append(Gtk.Label(label="Looking at the disks and what is on them…", css_classes=["inst-lead"]))
+            self.disk_box.append(row)
+            self.next.set_sensitive(False)
+            return
+        disks = self.probe["disks"]
+        if not disks:
+            self.disk_box.append(Gtk.Label(label="No disk was found to install on.", xalign=0, css_classes=["inst-bad"]))
+            self.next.set_sensitive(False)
+            return
+        if self.disk is None or self.disk["path"] not in [d["path"] for d in disks]:
+            self.disk = max(disks, key=lambda d: d["size"])
+        if len(disks) > 1:
+            self.disk_box.append(self.caps("Disk", 0))
+            names = [f"{d['model'] or 'Disk'}  ·  {human(d['size'])}  ·  {d['path']}" for d in disks]
+            dd = dropdown(names)
+            dd.set_selected([d["path"] for d in disks].index(self.disk["path"]))
+            dd.connect("notify::selected", lambda w, *a: self.pick_disk(disks[w.get_selected()]))
+            self.disk_box.append(dd)
+        else:
+            d = self.disk
+            self.disk_box.append(Gtk.Label(label=f"{d['model'] or 'Disk'}  ·  {human(d['size'])}  ·  {d['path']}",
+                                           xalign=0, css_classes=["inst-lead"]))
+        self.disk_opts = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin_top=8)
+        self.disk_box.append(self.disk_opts)
+        self.fill_modes()
+
+    def pick_disk(self, d):
+        self.disk = d
+        self.fill_modes()
+
+    def others(self):
+        return [p for p in self.disk["parts"] if p["os"]]
+
+    def shrinkable(self):
+        """Partitions that can give Glyde room: [(part, the most it can give)]."""
+        out = []
+        for p in self.disk["parts"]:
+            if p["min"] is not None:
+                room = p["size"] - p["min"] - LEAVE
+                if room >= GLYDE_MIN:
+                    out.append((p, room))
+        return out
+
+    def fill_modes(self):
+        box = self.disk_opts
+        clear(box)
+        d = self.disk
+        gpt = d["table"] == "gpt"
+        free = max([f["size"] for f in d["free"]], default=0)
+        others = self.others()
+        on_it = ", ".join(describe(p).split("  ·  ", 1)[1] for p in d["parts"]) or "nothing"
+        modes = []
+        if others:
+            names = " and ".join(sorted({p["os"] for p in others}))
+            sh = self.shrinkable()
+            modes.append(("alongside", f"Install alongside {names}", "Choose at every start which one to use. "
+                          f"{names} gets smaller to make room; its files stay.",
+                          gpt and bool(sh), None if gpt else "needs a GPT disk" if not sh else None))
+        if free >= GLYDE_MIN and gpt:
+            modes.append(("free", f"Use the free space ({human(free)})", "Glyde goes in the empty part of the disk; nothing else changes.", True, None))
+        modes.append(("erase", "Erase the disk and install Glyde",
+                      f"Everything on it goes: {on_it}." if d["parts"] else "The disk is empty: Glyde gets all of it.", True, None))
+        parts_ok = [p for p in d["parts"] if not p["esp"] and p["size"] >= 16 * GB]
+        modes.append(("partition", "Use a partition I made", "For people who split their disk themselves (GParted is in the drive line). "
+                      "The partition you pick is formatted.", bool(parts_ok) and (d["table"] == "gpt" or not self.probe["uefi"]), None))
+        if self.mode not in [m[0] for m in modes if m[3]]:
+            self.mode = next(m[0] for m in modes if m[3])
+        first = None
+        self.mode_extra = {}
+        for key, title, sub, ok, why in modes:
+            b = Gtk.ToggleButton(css_classes=["inst-card"], sensitive=ok)
+            if first is None:
+                first = b
+            else:
+                b.set_group(first)
+            inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+            inner.append(Gtk.Label(label=title, xalign=0, css_classes=["inst-title"]))
+            inner.append(Gtk.Label(label=sub + (f" ({why})" if why else ""), xalign=0, wrap=True, css_classes=["dim"]))
+            b.set_child(inner)
+            box.append(b)
+            extra = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin_start=18, margin_end=18, visible=False)
+            box.append(extra)
+            self.mode_extra[key] = extra
+            b.connect("toggled", lambda b, k=key: b.get_active() and self.pick_mode(k))
+            if key == self.mode:
+                b.set_active(True)
+        # encryption
+        box.append(self.caps("Security"))
+        enc = Gtk.Box(spacing=12)
+        self.encrypt = getattr(self, "encrypt", None) or Gtk.Switch(valign=Gtk.Align.CENTER)
+        if self.encrypt.get_parent():
+            self.encrypt.get_parent().remove(self.encrypt)
+        enc.append(self.encrypt)
+        t = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        t.append(Gtk.Label(label="Encrypt Glyde's disk", xalign=0, css_classes=["inst-title"]))
+        t.append(Gtk.Label(label="Nobody can read it without a password asked at every start. Lose it and the files are gone for good.",
+                           xalign=0, wrap=True, css_classes=["dim"]))
+        enc.append(t)
+        box.append(enc)
+        self.enc_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin_start=60)
+        self.enc_same = getattr(self, "enc_same", None) or Gtk.CheckButton(label="The same password as my account", active=True)
+        self.enc_pw = getattr(self, "enc_pw", None) or Gtk.PasswordEntry(show_peek_icon=True, placeholder_text="The disk's password")
+        self.enc_pw2 = getattr(self, "enc_pw2", None) or Gtk.PasswordEntry(show_peek_icon=True, placeholder_text="Again")
+        for w in (self.enc_same, self.enc_pw, self.enc_pw2):
+            if w.get_parent():
+                w.get_parent().remove(w)
+            self.enc_box.append(w)
+        box.append(self.enc_box)
+        if not getattr(self, "_enc_wired", False):
+            self.encrypt.connect("notify::active", lambda *a: self.check_disk())
+            self.enc_same.connect("toggled", lambda *a: self.check_disk())
+            self.enc_pw.connect("changed", lambda *a: self.check_disk())
+            self.enc_pw2.connect("changed", lambda *a: self.check_disk())
+            self._enc_wired = True
+        self.disk_warn = Gtk.Label(xalign=0, wrap=True, css_classes=["inst-bad"], margin_top=10)
+        box.append(self.disk_warn)
+        self.pick_mode(self.mode)
+
+    def pick_mode(self, key):
+        self.mode = key
+        for k, ex in self.mode_extra.items():
+            ex.set_visible(k == key)
+            clear(ex)
+        ex = self.mode_extra[key]
+        if key == "alongside":
+            sh = self.shrinkable()
+            self.shrink_parts = sh
+            if len(sh) > 1:
+                dd = dropdown([describe(p) for p, _ in sh])
+                dd.connect("notify::selected", lambda w, *a: self.shrink_pick(w.get_selected()))
+                ex.append(dd)
+            self.share = Gtk.Box(margin_top=6)
+            ex.append(self.share)
+            self.share_label = Gtk.Label(xalign=0, css_classes=["dim"])
+            ex.append(self.share_label)
+            self.slider = Gtk.Scale(orientation=Gtk.Orientation.HORIZONTAL, draw_value=False)
+            self.slider.connect("value-changed", lambda *a: self.share_changed())
+            ex.append(self.slider)
+            self.shrink_pick(0)
+        elif key == "partition":
+            self.part_choices = [p for p in self.disk["parts"] if not p["esp"] and p["size"] >= 16 * GB]
+            dd = dropdown([describe(p) for p in self.part_choices])
+            dd.connect("notify::selected", lambda w, *a: (setattr(self, "part", self.part_choices[w.get_selected()]), self.check_disk()))
+            self.part = self.part_choices[0] if self.part_choices else None
+            ex.append(dd)
+        self.encrypt.set_sensitive(key != "partition")
+        if key == "partition":
+            self.encrypt.set_active(False)
+        self.check_disk()
+
+    def shrink_pick(self, i):
+        if not self.shrink_parts:
+            return
+        self.shrinking, room = self.shrink_parts[i]
+        p = self.shrinking
+        lo = GLYDE_MIN
+        self.slider.set_range(lo / GB, room / GB)
+        # half of what can be given, by default
+        self.slider.set_value(max(lo, min(room, (p["size"] - p["min"]) // 2)) / GB)
+        self.share_changed()
+
+    def share_changed(self):
+        p = self.shrinking
+        glyde_gb = round(self.slider.get_value())
+        self.glyde_bytes = glyde_gb * GB
+        keep = p["size"] - self.glyde_bytes
+        clear(self.share)
+        a = Gtk.Box(css_classes=["inst-share-other"], hexpand=False)
+        b = Gtk.Box(css_classes=["inst-share-glyde"], hexpand=False)
+        total = 560
+        a.set_size_request(max(30, int(total * keep / p["size"])), -1)
+        b.set_size_request(max(30, int(total * self.glyde_bytes / p["size"])), -1)
+        self.share.append(a)
+        self.share.append(b)
+        name = p["os"] or p["label"] or p["path"]
+        self.share_label.set_label(f"{name}: {human(keep)}  (uses {human(p['min'] - 1e9)})       Glyde: {human(self.glyde_bytes)}")
+
+    def check_disk(self):
+        warn = ""
+        if self.mode == "erase":
+            on = [describe(p) for p in self.disk["parts"]]
+            warn = ("Everything on " + self.disk["path"] + " is erased: " + "; ".join(on) + ".") if on else ""
+        elif self.mode == "partition" and getattr(self, "part", None):
+            warn = f"{describe(self.part)} is erased."
+        ok = True
+        enc = self.encrypt.get_active()
+        self.enc_box.set_visible(enc)
+        self.enc_pw.set_visible(enc and not self.enc_same.get_active())
+        self.enc_pw2.set_visible(enc and not self.enc_same.get_active())
+        if enc and not self.enc_same.get_active():
+            if not self.enc_pw.get_text():
+                ok, warn = False, warn or "The disk's password, please."
+            elif self.enc_pw.get_text() != self.enc_pw2.get_text():
+                ok, warn = False, "The two disk passwords are not the same."
+        self.disk_warn.set_label(warn)
+        if self.step == 3:
+            self.next.set_sensitive(ok)
+
+    # ------------------------------------------------------------ 4 you
+    def page_you(self):
+        box = self.page("You", "Who drives this computer.")
+        grid = Gtk.Grid(column_spacing=16, row_spacing=12)
+        self.name = Gtk.Entry(placeholder_text="Your name", hexpand=True)
+        self.user = Gtk.Entry(placeholder_text="login name")
+        self.host = Gtk.Entry(text="glyde")
+        self.pw = Gtk.PasswordEntry(show_peek_icon=True)
+        self.pw2 = Gtk.PasswordEntry(show_peek_icon=True)
+        self.user_touched = False
+        self.name.connect("changed", lambda e: self.name_changed())
+        self.user.connect("changed", lambda e: self.check_you())
+        typed = Gtk.EventControllerKey()
+        typed.connect("key-pressed", lambda *a: setattr(self, "user_touched", True) or False)
+        self.user.add_controller(typed)
+        for w in (self.host, self.pw, self.pw2):
+            w.connect("changed", lambda e: self.check_you())
+        for i, (label, w) in enumerate([("Name", self.name), ("Login name", self.user), ("Computer's name", self.host),
+                                        ("Password", self.pw), ("Again", self.pw2)]):
+            grid.attach(Gtk.Label(label=label, xalign=1, css_classes=["dim"]), 0, i, 1, 1)
+            grid.attach(w, 1, i, 1, 1)
+        box.append(grid)
+        auto = Gtk.Box(spacing=12, margin_top=16)
+        self.autologin = Gtk.Switch(valign=Gtk.Align.CENTER)
+        auto.append(self.autologin)
+        t = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        t.append(Gtk.Label(label="Log in by myself", xalign=0, css_classes=["inst-title"]))
+        t.append(Gtk.Label(label="Straight to the road at the start, no password asked (the lock screen still asks one).",
+                           xalign=0, wrap=True, css_classes=["dim"]))
+        auto.append(t)
+        box.append(auto)
+        box.append(self.caps("Accent", 20))
+        sw = Gtk.Box(spacing=10, margin_top=4)
+        prov = Gtk.CssProvider()
+        prov.load_from_string("".join(f".sw-{n} {{ background: {h}; }}" for n, h in ACCENTS))
+        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
+        first = None
+        for n, h in ACCENTS:
+            b = Gtk.ToggleButton(css_classes=["inst-swatch", f"sw-{n}"], tooltip_text=n.capitalize())
+            if first is None:
+                first = b
+                b.set_active(True)
+            else:
+                b.set_group(first)
+            b.connect("toggled", lambda b, n=n: b.get_active() and setattr(self, "accent", n))
+            sw.append(b)
+        box.append(sw)
+        self.you_warn = Gtk.Label(xalign=0, wrap=True, css_classes=["inst-warn"], margin_top=16)
+        box.append(self.you_warn)
+        return self.scroll(box)
+
+    def name_changed(self):
+        if not self.user_touched:
+            first = (self.name.get_text().strip().split() or [""])[0].lower()
+            self.user.set_text(re.sub(r"[^a-z0-9_-]", "", first)[:32])
+        self.check_you()
+
+    def check_you(self):
+        why = ""
+        if not re.fullmatch(r"[a-z_][a-z0-9_-]{0,31}", self.user.get_text()):
+            why = "The login name: small letters a-z, numbers, - and _ (a letter first)."
+        elif self.user.get_text() in ("root", "glyde", "greeter", "bin", "daemon", "nobody", "http", "git"):
+            why = "That login name belongs to the system."
+        elif not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9-]{0,62}", self.host.get_text()):
+            why = "The computer's name: letters, numbers and -."
+        elif not self.pw.get_text():
+            why = "A password, please."
+        elif self.pw.get_text() != self.pw2.get_text():
+            why = "The two passwords are not the same."
+        self.you_warn.set_label(why if (self.pw.get_text() or self.name.get_text()) else "")
+        if self.step == 4:
+            self.next.set_sensitive(not why)
+        return not why
+
+    # ------------------------------------------------------------ 5 extras
+    def page_extras(self):
+        box = self.page("Extras", "Things most people want. All of them can be added or removed later.")
+        self.extras = {}
+
+        def row(key, title, sub, on, show=True):
+            r = Gtk.Box(spacing=12, margin_top=8, visible=show)
+            s = Gtk.Switch(active=on, valign=Gtk.Align.CENTER)
+            r.append(s)
+            t = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            t.append(Gtk.Label(label=title, xalign=0, css_classes=["inst-title"]))
+            t.append(Gtk.Label(label=sub, xalign=0, wrap=True, css_classes=["dim"]))
+            r.append(t)
+            box.append(r)
+            self.extras[key] = s
+
+        row("codecs", "Media codecs", "Every kind of video and music plays (MP3, H.264, HEVC…): GStreamer's extra plugins and FFmpeg.", True)
+        row("printing", "Printing", "Printers and scanners on the network or USB (CUPS).", False)
+        card = nvidia()
+        if card == "old":
+            row("nvidia", "NVIDIA graphics driver", "This PC's NVIDIA card is older than NVIDIA's current driver "
+                "(GTX 10xx and before): the driver that comes with Linux is used, nothing to install.", False, True)
+            self.extras["nvidia"].set_sensitive(False)
+        else:
+            row("nvidia", "NVIDIA graphics driver", "This PC has an NVIDIA card: NVIDIA's own driver (GeForce GTX 16xx, RTX and newer).",
+                card == "new", card == "new")
+        box.append(Gtk.Label(label="Always there: Firefox, the Glyde Store with Flathub, and AXEL "
+                             "(after the first start, choose who he thinks with: Claude, Gemini, ChatGPT or a local AI).",
+                             xalign=0, wrap=True, css_classes=["faint"], margin_top=18))
+        return self.scroll(box)
+
+    # ------------------------------------------------------------ 6 summary
+    def page_summary(self):
+        box = self.page("Ready to drive", "Check it, then install. Nothing has changed on this computer yet.")
+        self.summary = Gtk.Grid(column_spacing=24, row_spacing=10, margin_top=6)
+        box.append(self.summary)
+        self.summary_warn = Gtk.Label(xalign=0, wrap=True, css_classes=["inst-bad"], margin_top=18)
+        box.append(self.summary_warn)
+        return self.scroll(box)
+
+    def disk_words(self):
+        d = self.disk
+        disk = f"{d['model'] or 'Disk'} ({d['path']}, {human(d['size'])})"
+        if self.mode == "erase":
+            return f"Erase {disk}: Glyde gets all of it", "Everything on " + d["path"] + " is erased."
+        if self.mode == "free":
+            free = max(f["size"] for f in d["free"])
+            return f"The free space on {disk}: {human(free)}", ""
+        if self.mode == "alongside":
+            p = self.shrinking
+            name = p["os"] or p["path"]
+            return f"Alongside {name} on {disk}: {name} keeps {human(p['size'] - self.glyde_bytes)}, Glyde gets {human(self.glyde_bytes)}", \
+                f"{name} is made smaller. Its files stay, but keep a copy of what matters: shrinking a partition always has a small risk."
+        return f"{describe(self.part)}", f"{self.part['path']} is erased."
+
+    def fill_summary(self):
+        clear(self.summary)
+        where, warn = self.disk_words()
+        extras = [n for k, n in (("codecs", "media codecs"), ("printing", "printing"), ("nvidia", "NVIDIA driver"))
+                  if self.extras[k].get_active() and self.extras[k].get_parent().get_visible()]
+        rows = [
+            ("Language", self.langs[self.lang.get_selected()][1]),
+            ("Keyboard", self.layouts[self.kb.get_selected()][1]),
+            ("Time zone", self.zones[self.zone.get_selected()]),
+            ("Disk", where),
+            ("Encryption", "yes: a password at every start" if self.encrypt.get_active() else "no"),
+            ("You", f"{self.name.get_text().strip() or self.user.get_text()}  ({self.user.get_text()})"),
+            ("Computer", self.host.get_text()),
+            ("Log in", "by itself" if self.autologin.get_active() else "with the password"),
+            ("Accent", self.accent),
+            ("Extras", ", ".join(extras) or "none"),
+        ]
+        for i, (k, v) in enumerate(rows):
+            self.summary.attach(Gtk.Label(label=k, xalign=1, yalign=0, css_classes=["inst-row-key"]), 0, i, 1, 1)
+            self.summary.attach(Gtk.Label(label=v, xalign=0, wrap=True, css_classes=["inst-row-val"]), 1, i, 1, 1)
+        self.summary_warn.set_label(warn)
+        self.next.set_label("Erase and install" if self.mode in ("erase", "partition") else "Install")
+
+    def confirm(self):
+        where, warn = self.disk_words()
+        if self.mode in ("erase", "partition", "alongside"):
+            dlg = Adw.AlertDialog(heading="Install Glyde now?", body=f"{where}.\n\n{warn}\n\nThis can't be undone.")
+            dlg.add_response("cancel", "Not now")
+            dlg.add_response("go", "Erase and install" if self.mode != "alongside" else "Install")
+            dlg.set_response_appearance("go", Adw.ResponseAppearance.DESTRUCTIVE)
+            dlg.set_default_response("cancel")
+            dlg.connect("response", lambda dl, r: r == "go" and self.install())
+            dlg.present(self)
+        else:
+            self.install()
+
+    # ------------------------------------------------------------ 7 install
+    def page_install(self):
+        box = self.page(None)
+        self.what_title = Gtk.Label(label="Installing Glyde", xalign=0, css_classes=["inst-big"])
+        box.append(self.what_title)
+        self.what = Gtk.Label(label="Starting", xalign=0, css_classes=["inst-lead"])
+        box.append(self.what)
+        self.bar = Gtk.ProgressBar(css_classes=["inst-bar"], margin_top=10)
+        box.append(self.bar)
+        self.tips = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=600, margin_top=30)
+        for i, (t, body) in enumerate(TIPS):
+            card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, css_classes=["inst-tip"])
+            card.append(Gtk.Label(label=t.upper(), xalign=0, css_classes=["inst-tip-title"]))
+            card.append(Gtk.Label(label=body, xalign=0, wrap=True, css_classes=["inst-lead"]))
+            self.tips.add_named(card, str(i))
+        box.append(self.tips)
+        self.after = Gtk.Box(spacing=10, margin_top=24, visible=False)
+        self.restart = Gtk.Button(label="Restart now", css_classes=["inst-go"])
+        self.restart.connect("clicked", lambda b: subprocess.Popen(["systemctl", "reboot"]))
+        self.again = Gtk.Button(label="Back to the disk", css_classes=["inst-back"], visible=False)
+        self.again.connect("clicked", lambda b: (self.after.set_visible(False), self.go(3)))
+        self.after.append(self.again)
+        self.after.append(self.restart)
+        box.append(self.after)
+        self.log = Gtk.TextView(editable=False, cursor_visible=False, monospace=True, wrap_mode=Gtk.WrapMode.CHAR, css_classes=["inst-log"])
+        exp = Gtk.Expander(label="What it does", margin_top=22)
+        self.log_scroll = Gtk.ScrolledWindow(child=self.log, min_content_height=220, vexpand=True)
+        exp.set_child(self.log_scroll)
+        box.append(exp)
+        return self.scroll(box)
+
+    def next_tip(self):
+        if not self.installing:
+            return False
+        n = len(TIPS)
+        self.tips.set_visible_child_name(str((int(self.tips.get_visible_child_name()) + 1) % n))
+        return True
+
+    def add_log(self, line):
+        buf = self.log.get_buffer()
+        buf.insert(buf.get_end_iter(), line + "\n")
+        if buf.get_line_count() > 4000:
+            buf.delete(buf.get_start_iter(), buf.get_iter_at_line(1000)[1])
+        adj = self.log_scroll.get_vadjustment()
+        GLib.idle_add(lambda: adj.set_value(adj.get_upper()))
+
+    def command(self):
+        a = ["sudo", "-n", BACKEND, "--mode", self.mode, "--disk", self.disk["path"],
+             "--user", self.user.get_text(), "--name", self.name.get_text().strip(), "--host", self.host.get_text(),
+             "--zone", self.zones[self.zone.get_selected()], "--keys", self.keys(), "--locale", self.locale(),
+             "--accent", self.accent, "--yes"]
+        if self.mode == "alongside":
+            a += ["--shrink", self.shrinking["path"], "--keep", str(self.shrinking["size"] - self.glyde_bytes)]
+        if self.mode == "partition":
+            a += ["--part", self.part["path"]]
+        if self.encrypt.get_active():
+            a.append("--encrypt")
+        if self.autologin.get_active():
+            a.append("--autologin")
+        for k in ("codecs", "printing", "nvidia"):
+            if self.extras[k].get_active() and self.extras[k].get_parent().get_visible():
+                a.append("--" + k)
+        return a
+
+    def install(self):
+        args = self.command()
+        secret = self.pw.get_text() + "\n"
+        if self.encrypt.get_active():
+            secret += ("" if self.enc_same.get_active() else self.enc_pw.get_text()) + "\n"
+        self.go(7)
+        self.installing = True
+        self.what_title.set_label("Installing Glyde")
+        self.what.set_label("Starting")
+        self.what.set_css_classes(["inst-lead"])
+        self.bar.set_fraction(0)
+        self.after.set_visible(False)
+        self.tips.set_visible(True)
+        GLib.timeout_add_seconds(9, self.next_tip)
+
+        def work():
+            result = "it stopped"
+            try:
+                p = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+                p.stdin.write(secret)
+                p.stdin.close()
+                for line in p.stdout:
+                    line = line.rstrip("\n")
+                    if line.startswith("FAIL "):
+                        result = line[5:]
+                    GLib.idle_add(self.said, line)
+                if p.wait() == 0:
+                    result = None
+            except OSError as e:
+                result = str(e)
+            GLib.idle_add(self.finished, result)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def said(self, line):
+        m = re.match(r"STEP (\d+) (.*)", line)
+        if m:
+            self.bar.set_fraction(int(m.group(1)) / 100)
+            self.what.set_label(m.group(2))
+        elif line != "DONE":
+            self.add_log(line)
+
+    def finished(self, err):
+        self.installing = False
+        self.after.set_visible(True)
+        if err:
+            self.what_title.set_label("It did not finish")
+            self.what.set_label(err)
+            self.what.set_css_classes(["inst-bad"])
+            self.again.set_visible(True)
+            self.restart.set_visible(False)
+            # the disks may look different now
+            self.probe = None
+            threading.Thread(target=self.load_probe, daemon=True).start()
+            return
+        self.bar.set_fraction(1)
+        self.tips.set_visible(False)
+        self.what_title.set_label("Glyde is installed")
+        self.what.set_label("Take the USB stick out, then restart: the road is waiting.")
+        self.again.set_visible(False)
+        self.restart.set_visible(True)
+
+
+class App(Adw.Application):
+    def __init__(self):
+        super().__init__(application_id=APP_ID)
+
+    def do_startup(self):
+        Adw.Application.do_startup(self)
+        ui.start(self, CSS)
+
+    def do_activate(self):
+        w = self.get_active_window() or Window(self)
+        w.present()
+
+
+if __name__ == "__main__":
+    sys.exit(App().run(sys.argv))

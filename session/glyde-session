@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Glyde OS session, started by the login screen (or `glyde-session` on a text console).
+export XDG_CURRENT_DESKTOP=Glyde
+export XDG_SESSION_DESKTOP=glyde
+export XDG_SESSION_TYPE=wayland
+# apps: native Wayland where they can
+export MOZ_ENABLE_WAYLAND=1 QT_QPA_PLATFORM="wayland;xcb" SDL_VIDEODRIVER=wayland ELECTRON_OZONE_PLATFORM_HINT=wayland
+unset DISPLAY WAYLAND_DISPLAY
+# the user's own programs (Claude Code lives in ~/.local/bin)
+case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$PATH" ;; esac
+mkdir -p "${XDG_STATE_HOME:-$HOME/.local/state}/glyde"
+LOG="${XDG_STATE_HOME:-$HOME/.local/state}/glyde/session.log"
+[ -f "$LOG" ] && mv -f "$LOG" "$LOG.old"
+# right after boot the real graphics driver (amdgpu, i915, nvidia) may still be loading, with only the
+# boot framebuffer (simpledrm) there: wait for it, up to 10 s (a PC with no other driver goes on after that)
+real_gpu() {
+    for c in /sys/class/drm/card[0-9]*; do
+        [ -e "$c/device/driver" ] || continue
+        case "$(basename "$(readlink -f "$c/device/driver")")" in simple-framebuffer|simpledrm) ;; *) return 0 ;; esac
+    done
+    return 1
+}
+for _ in $(seq 50); do real_gpu && break; sleep 0.2; done
+# and if Glyde still stops within its first seconds (a driver that was just ready), once more
+START=$SECONDS
+glyde --session >"$LOG" 2>&1 && exit 0
+[ $((SECONDS - START)) -lt 8 ] || exit 1
+mv -f "$LOG" "$LOG.first"
+sleep 2
+exec glyde --session >"$LOG" 2>&1

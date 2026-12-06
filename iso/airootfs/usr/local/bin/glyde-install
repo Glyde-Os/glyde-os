@@ -1,0 +1,447 @@
+#!/usr/bin/env bash
+# Glyde OS's installer, the part that does it (as root; the "Install Glyde OS" app runs it).
+#
+#   glyde-install --probe                      the disks as JSON (partitions, free space, other systems)
+#   glyde-install --mode MODE --disk DEV --user NAME --name "Full Name" --host HOST --zone ZONE
+#                 --keys LAYOUT --locale en_US.UTF-8 [--accent red] [--encrypt] [--autologin]
+#                 [--codecs] [--printing] [--nvidia] --yes
+#     MODE erase               the whole disk for Glyde
+#          alongside --shrink PART --keep BYTES   PART (ntfs or ext4) made BYTES big, Glyde in the rest
+#          free                Glyde in the disk's biggest free space (GPT)
+#          partition --part PART   PART formatted for Glyde (the disk's EFI partition reused)
+#   stdin: the user's password; with --encrypt a second line, the disk's password (empty: the same)
+#
+# Layout: Glyde's own 1 GiB EFI partition is /boot (the kernel stays outside the encryption), the
+# rest btrfs (@, @home, @log, @pkg; zstd), in LUKS2 with --encrypt. "partition": the existing EFI
+# partition at /boot/efi and /boot inside btrfs. Arch from the mirrors, Glyde from the ISO's repository.
+# Progress: lines "STEP <percent> <text>"; a failure: "FAIL <why>"; the rest is the log.
+set -euo pipefail
+
+die() { echo "FAIL $*"; exit 1; }
+step() { echo "STEP $1 $2"; }
+[ "$(id -u)" = 0 ] || die "it has to run as root"
+UEFI=; [ -d /sys/firmware/efi/efivars ] && UEFI=1
+
+live_disk() {
+    local src; src=$(findmnt -no SOURCE /run/archiso/bootmnt 2>/dev/null || true)
+    [ -n "$src" ] && echo "/dev/$(lsblk -no PKNAME "$src" 2>/dev/null | head -1)"
+}
+
+# ---------------------------------------------------------------- probe
+min_size() { # the smallest a partition's file system can become, in bytes ("" when it can't shrink)
+    local p=$1 fs=$2 n bs
+    case "$fs" in
+        ntfs)
+            n=$(ntfsresize --info --force --no-progress-bar "$p" 2>/dev/null | sed -n 's/.*You might resize at \([0-9]*\) bytes.*/\1/p' | head -1)
+            [ -n "$n" ] && echo $((n + 1024 * 1024 * 1024)) ;;
+        ext4|ext3|ext2)
+            n=$(resize2fs -P "$p" 2>/dev/null | sed -n 's/.*minimum size of the filesystem: \([0-9]*\).*/\1/p')
+            bs=$(dumpe2fs -h "$p" 2>/dev/null | sed -n 's/^Block size: *\([0-9]*\)/\1/p')
+            [ -n "$n" ] && [ -n "$bs" ] && echo $((n * bs + 1024 * 1024 * 1024)) ;;
+    esac
+}
+
+probe() {
+    local live; live=$(live_disk || true)
+    local others; others=$(os-prober 2>/dev/null || true)
+    local mins="" p fs m
+    while read -r p fs; do
+        case "$fs" in ntfs|ext2|ext3|ext4) m=$(min_size "$p" "$fs" || true); [ -n "$m" ] && mins+="$p $m"$'\n' ;; esac
+    done < <(lsblk -lnpo NAME,FSTYPE)
+    python3 - "$live" "$UEFI" "$others" "$mins" <<'PY'
+import json, subprocess, sys
+live, uefi, others = sys.argv[1], sys.argv[2] == "1", sys.argv[3]
+mins = dict(ln.split() for ln in sys.argv[4].splitlines() if len(ln.split()) == 2)
+oses = {}
+for ln in others.splitlines():
+    p = ln.split(":")
+    if len(p) >= 2:
+        oses[p[0].split("@")[0]] = p[1]
+j = json.loads(subprocess.run(["lsblk", "-J", "-b", "-o", "NAME,PATH,SIZE,MODEL,TRAN,TYPE,RO,FSTYPE,LABEL,PARTLABEL,PARTTYPE,PTTYPE,PARTN"],
+                              capture_output=True, text=True).stdout)
+ESP = "c12a7328-f81f-11d2-ba4b-00a0c93ec93b"
+out = []
+for d in j.get("blockdevices", []):
+    if d.get("type") != "disk" or d.get("ro") or d["path"].startswith(("/dev/loop", "/dev/zram", "/dev/sr")) or d["path"] == live:
+        continue
+    parts = []
+    for c in d.get("children") or []:
+        fs = c.get("fstype") or ""
+        mn = mins.get(c["path"], "")
+        parts.append({"path": c["path"], "num": c.get("partn"), "size": int(c.get("size") or 0), "fs": fs,
+                      "label": c.get("label") or c.get("partlabel") or "", "esp": (c.get("parttype") or "").lower() == ESP,
+                      "os": oses.get(c["path"], ""), "min": int(mn) if mn.isdigit() else None})
+    free = []
+    r = subprocess.run(["parted", "-m", "-s", d["path"], "unit", "B", "print", "free"], capture_output=True, text=True).stdout
+    for ln in r.splitlines():
+        f = ln.rstrip(";").split(":")
+        if len(f) >= 5 and f[4] == "free":
+            size = int(f[3].rstrip("B"))
+            if size >= 1 << 30:
+                free.append({"start": int(f[1].rstrip("B")), "size": size})
+    out.append({"path": d["path"], "model": (d.get("model") or "").strip(), "size": int(d.get("size") or 0),
+                "tran": d.get("tran") or "", "table": d.get("pttype") or "", "parts": parts, "free": free})
+print(json.dumps({"uefi": uefi, "disks": out}))
+PY
+}
+
+if [ "${1:-}" = --probe ]; then probe; exit 0; fi
+
+# ---------------------------------------------------------------- the answers
+MODE= DISK= SHRINK= KEEP= PART= USERNAME= FULLNAME= HOST=glyde ZONE=UTC KEYS=us LOCALE=en_US.UTF-8
+ACCENT=red ENCRYPT= AUTOLOGIN= CODECS= PRINTING= NVIDIA= YES=
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --mode) MODE=$2; shift ;;   --disk) DISK=$2; shift ;;
+        --shrink) SHRINK=$2; shift ;; --keep) KEEP=$2; shift ;;
+        --part) PART=$2; shift ;;   --user) USERNAME=$2; shift ;;
+        --name) FULLNAME=$2; shift ;; --host) HOST=$2; shift ;;
+        --zone) ZONE=$2; shift ;;   --keys) KEYS=$2; shift ;;
+        --locale) LOCALE=$2; shift ;; --accent) ACCENT=$2; shift ;;
+        --encrypt) ENCRYPT=1 ;;     --autologin) AUTOLOGIN=1 ;;
+        --codecs) CODECS=1 ;;       --printing) PRINTING=1 ;;
+        --nvidia) NVIDIA=1 ;;       --yes) YES=1 ;;
+        *) die "unknown: $1" ;;
+    esac
+    shift
+done
+case "$MODE" in erase|alongside|free|partition) ;; *) die "--mode erase, alongside, free or partition" ;; esac
+[ -b "$DISK" ] || die "no disk $DISK"
+[ "$DISK" = "$(live_disk || true)" ] && die "$DISK is the stick Glyde runs from"
+[[ "$USERNAME" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || die "the login name can have a-z, 0-9, - and _"
+[[ "$HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9-]{0,62}$ ]] || die "the computer's name can have letters, numbers and -"
+[ -e "/usr/share/zoneinfo/$ZONE" ] || die "unknown time zone $ZONE"
+grep -q "^${LOCALE//./\\.} " /usr/share/i18n/SUPPORTED || die "unknown language $LOCALE"
+[[ "$ACCENT" =~ ^[a-z]+$ ]] || ACCENT=red
+[[ "$KEYS" =~ ^[a-z]+$ ]] || KEYS=us
+IFS= read -r PASSWORD || true
+[ -n "$PASSWORD" ] || die "no password"
+DISKPW=
+if [ -n "$ENCRYPT" ]; then
+    IFS= read -r DISKPW || true
+    [ -n "$DISKPW" ] || DISKPW=$PASSWORD
+fi
+[ -n "$YES" ] || die "--yes is needed"
+[ "$MODE" = partition ] && [ -n "$ENCRYPT" ] && die "encryption needs Glyde's own EFI partition (not with \"a partition I made\")"
+TABLE=$(lsblk -dno PTTYPE "$DISK")
+[ "$MODE" != erase ] && [ "$TABLE" != gpt ] && die "only a GPT disk can keep what is on it (this one is ${TABLE:-empty}): erase it, or make it GPT"
+
+part_of() { # the device of partition number $1
+    case "$DISK" in *[0-9]) echo "${DISK}p$1" ;; *) echo "$DISK$1" ;; esac
+}
+next_num() { # the lowest partition number not used
+    local used n; used=$(sgdisk -p "$DISK" 2>/dev/null | awk '/^ +[0-9]+ /{print $1}')
+    for n in $(seq 1 128); do echo "$used" | grep -qx "$n" || { echo "$n"; return; }; done
+}
+settle() { partprobe "$DISK" 2>/dev/null || true; udevadm settle; sleep 1; }
+
+T=/mnt/glyde
+cleanup() {
+    set +e
+    umount -R "$T" 2>/dev/null
+    [ -e /dev/mapper/glyde ] && cryptsetup close glyde 2>/dev/null
+}
+trap cleanup EXIT
+swapoff -a 2>/dev/null || true
+umount -R "$T" 2>/dev/null || true
+[ -e /dev/mapper/glyde ] && cryptsetup close glyde 2>/dev/null || true
+
+# ---------------------------------------------------------------- the disk
+ESP= ROOT= BOOTDIR=/boot NEW_ESP=1
+case "$MODE" in
+erase)
+    step 2 "Erasing $DISK"
+    for p in $(lsblk -lnpo NAME "$DISK" | tail -n +2); do umount -f "$p" 2>/dev/null || true; done
+    wipefs -af "$DISK" >/dev/null
+    sgdisk --zap-all "$DISK" >/dev/null
+    sgdisk -n1:0:+1M -t1:ef02 -c1:bios -n2:0:+1G -t2:ef00 -c2:Glyde-EFI -n3:0:0 -t3:8304 -c3:Glyde "$DISK" >/dev/null
+    settle
+    ESP=$(part_of 2) ROOT=$(part_of 3)
+    ;;
+alongside|free)
+    if [ "$MODE" = alongside ]; then
+        [ -b "$SHRINK" ] && [[ "$KEEP" =~ ^[0-9]+$ ]] || die "--shrink PART --keep BYTES"
+        FS=$(lsblk -no FSTYPE "$SHRINK")
+        NUM=$(lsblk -no PARTN "$SHRINK")
+        umount -f "$SHRINK" 2>/dev/null || true
+        step 2 "Making room: shrinking $SHRINK"
+        MARGIN=$((16 * 1024 * 1024))
+        case "$FS" in
+            ntfs)
+                ntfsresize --force --no-progress-bar --no-action --size $((KEEP - MARGIN)) "$SHRINK" >/dev/null 2>&1 \
+                    || die "Windows' partition can't shrink now: start Windows, turn off Fast Startup and hibernation, restart it once, then try again"
+                ntfsresize --force --force --no-progress-bar --size $((KEEP - MARGIN)) "$SHRINK" ;;
+            ext4|ext3|ext2)
+                e2fsck -f -y "$SHRINK" >/dev/null 2>&1 || true
+                resize2fs "$SHRINK" $(((KEEP - MARGIN) / 1024))K ;;
+            *) die "only Windows (ntfs) and ext4 partitions can be shrunk here" ;;
+        esac
+        # the partition itself: the same start, number, type, id and name; a new end
+        INFO=$(sgdisk -i "$NUM" "$DISK")
+        START=$(echo "$INFO" | sed -n 's/^First sector: \([0-9]*\).*/\1/p')
+        TYPE=$(echo "$INFO" | sed -n 's/^Partition GUID code: \([0-9A-F-]*\).*/\1/p')
+        GUID=$(echo "$INFO" | sed -n 's/^Partition unique GUID: \([0-9A-F-]*\).*/\1/p')
+        NAME=$(echo "$INFO" | sed -n "s/^Partition name: '\(.*\)'/\1/p")
+        SECT=$(blockdev --getss "$DISK")
+        END=$((START + KEEP / SECT - 1))
+        sgdisk -d "$NUM" -n "$NUM:$START:$END" -t "$NUM:$TYPE" -u "$NUM:$GUID" -c "$NUM:$NAME" "$DISK" >/dev/null
+        settle
+    fi
+    step 4 "Glyde's partitions in the free space"
+    if [ -z "$UEFI" ]; then
+        B=$(next_num); sgdisk -n "$B:0:+1M" -t "$B:ef02" -c "$B:bios" "$DISK" >/dev/null
+    fi
+    E=$(next_num); sgdisk -n "$E:0:+1G" -t "$E:ef00" -c "$E:Glyde-EFI" "$DISK" >/dev/null
+    R=$(next_num); sgdisk -n "$R:0:0" -t "$R:8304" -c "$R:Glyde" "$DISK" >/dev/null
+    settle
+    ESP=$(part_of "$E") ROOT=$(part_of "$R")
+    [ "$(blockdev --getsize64 "$ROOT")" -ge $((15 * 1024 * 1024 * 1024)) ] || die "not enough room: Glyde needs 16 GB"
+    ;;
+partition)
+    [ -b "$PART" ] || die "--part PART"
+    ROOT=$PART NEW_ESP= BOOTDIR=/boot/efi
+    if [ -n "$UEFI" ]; then
+        ESP=$(lsblk -lnpo NAME,PARTTYPE "$DISK" | awk 'tolower($2)=="c12a7328-f81f-11d2-ba4b-00a0c93ec93b"{print $1; exit}')
+        [ -n "$ESP" ] || die "$DISK has no EFI partition to start from"
+    fi
+    umount -f "$ROOT" 2>/dev/null || true
+    step 3 "Formatting $ROOT"
+    ;;
+esac
+[ -b "$ROOT" ] || die "the partition for Glyde did not appear"
+
+[ -n "$NEW_ESP" ] && mkfs.fat -F32 -n GLYDE "$ESP" >/dev/null
+DEV=$ROOT
+if [ -n "$ENCRYPT" ]; then
+    step 5 "Encrypting"
+    printf '%s' "$DISKPW" | cryptsetup luksFormat --type luks2 -q --key-file=- "$ROOT"
+    printf '%s' "$DISKPW" | cryptsetup open --key-file=- "$ROOT" glyde
+    DEV=/dev/mapper/glyde
+fi
+wipefs -af "$DEV" >/dev/null 2>&1 || true
+mkfs.btrfs -f -L glyde "$DEV" >/dev/null
+mkdir -p "$T"
+mount "$DEV" "$T"
+for sv in @ @home @log @pkg; do btrfs -q subvolume create "$T/$sv"; done
+umount "$T"
+O=noatime,compress=zstd:1
+mount -o "$O,subvol=@" "$DEV" "$T"
+mkdir -p "$T"/{home,var/log,var/cache/pacman/pkg}
+mount -o "$O,subvol=@home" "$DEV" "$T/home"
+mount -o "$O,subvol=@log" "$DEV" "$T/var/log"
+mount -o "$O,subvol=@pkg" "$DEV" "$T/var/cache/pacman/pkg"
+if [ -n "$ESP" ]; then mkdir -p "$T$BOOTDIR"; mount "$ESP" "$T$BOOTDIR"; fi
+
+# ---------------------------------------------------------------- Arch Linux and Glyde
+UCODE=
+grep -q GenuineIntel /proc/cpuinfo && UCODE=intel-ucode
+grep -q AuthenticAMD /proc/cpuinfo && UCODE=amd-ucode
+PKGS=(base linux linux-firmware sof-firmware $UCODE btrfs-progs dosfstools ntfs-3g grub efibootmgr os-prober
+      sudo nano networkmanager bluez bluez-utils man-db zram-generator cryptsetup
+      glyde firefox
+      fakeroot             # (checkupdates needs it: the Update page)
+      ufw                  # a firewall: nothing comes in unasked, everything goes out
+      power-profiles-daemon
+      xdg-user-dirs        # Documents, Pictures, Music, Videos… in the new account
+      whisper-cpp          # AXEL's hearing (his voice is downloaded at the first login)
+      rtkit upower         # sound in real time (PipeWire); the battery (WirePlumber, the dash)
+      gemini-cli ollama)   # AXEL's brains that come ready: Google's (log in) and a local one (its model on demand)
+[ -n "$CODECS" ] && PKGS+=(gst-plugins-bad gst-plugins-ugly gst-libav ffmpeg vlc-plugin-ffmpeg)
+[ -n "$PRINTING" ] && PKGS+=(cups cups-filters cups-pdf system-config-printer)
+[ -n "$NVIDIA" ] && PKGS+=(nvidia-open nvidia-utils)
+step 6 "Getting Arch Linux and Glyde (a few minutes)"
+if ! pacstrap -C /usr/local/share/glyde-install/pacman.conf -K "$T" "${PKGS[@]}" 2>&1 | while IFS= read -r line; do
+    echo "$line"
+    if [[ "$line" =~ ^\(\ *([0-9]+)/([0-9]+)\)\ installing ]]; then
+        n=${BASH_REMATCH[1]} m=${BASH_REMATCH[2]}
+        echo "STEP $((8 + 66 * n / m)) Installing ($n of $m)"
+    elif [[ "$line" =~ ^::\ Retrieving ]]; then
+        echo "STEP 7 Downloading"
+    fi
+done; then
+    die "the packages could not be installed (is the internet there?)"
+fi
+genfstab -U "$T" >> "$T/etc/fstab"
+
+# ---------------------------------------------------------------- the PC's settings
+step 76 "Setting up $HOST"
+ln -sf "/usr/share/zoneinfo/$ZONE" "$T/etc/localtime"
+arch-chroot "$T" hwclock --systohc 2>/dev/null || true
+for l in en_US.UTF-8 "$LOCALE"; do
+    sed -i "s/^#\(${l//./\\.} \)/\1/" "$T/etc/locale.gen"
+done
+arch-chroot "$T" locale-gen >/dev/null
+echo "LANG=$LOCALE" > "$T/etc/locale.conf"
+case "$KEYS" in ee) CONSOLE=et ;; gb) CONSOLE=uk ;; se) CONSOLE=sv-latin1 ;; *) CONSOLE=$KEYS ;; esac
+find "$T/usr/share/kbd/keymaps" -name "$CONSOLE.map.gz" | grep -q . || CONSOLE=us
+echo "KEYMAP=$CONSOLE" > "$T/etc/vconsole.conf"
+mkdir -p "$T/etc/X11/xorg.conf.d"
+cat > "$T/etc/X11/xorg.conf.d/00-keyboard.conf" <<EOF
+Section "InputClass"
+        Identifier "system-keyboard"
+        MatchIsKeyboard "on"
+        Option "XkbLayout" "$KEYS"
+EndSection
+EOF
+echo "$HOST" > "$T/etc/hostname"
+printf '127.0.0.1   localhost\n::1         localhost\n127.0.1.1   %s.localdomain %s\n' "$HOST" "$HOST" > "$T/etc/hosts"
+printf '[zram0]\nzram-size = min(ram / 2, 8192)\ncompression-algorithm = zstd\n' > "$T/etc/systemd/zram-generator.conf"
+
+step 79 "Your account"
+arch-chroot "$T" useradd -m -G wheel -s /bin/bash -c "$FULLNAME" "$USERNAME"
+printf '%s:%s\n' "$USERNAME" "$PASSWORD" | arch-chroot "$T" chpasswd
+arch-chroot "$T" passwd -l root >/dev/null
+# Glyde's own repository: Glyde's fixes come with the system's updates. Its packages are signed
+# with the Glyde key (packaging/keys), which the new system trusts and nothing else.
+if [ -s /usr/local/share/glyde-install/glyde.asc ]; then
+    # (not via /tmp: arch-chroot mounts an empty one over it)
+    cp /usr/local/share/glyde-install/glyde.asc "$T/root/glyde.asc"
+    FPR="$(cat /usr/local/share/glyde-install/glyde.fpr)"
+    arch-chroot "$T" pacman-key --add /root/glyde.asc >/dev/null 2>&1 \
+        && arch-chroot "$T" pacman-key --lsign-key "$FPR" >/dev/null 2>&1 \
+        || echo "WARNING: the Glyde signing key could not be trusted; Glyde's updates will be refused until: pacman-key --add, --lsign-key $FPR"
+    rm -f "$T/root/glyde.asc"
+    # Glyde's own updates. pacman stops the whole update when one source can't be reached, so
+    # while it isn't online it goes in switched off (#); Glyde's Update page switches it on later.
+    if ! grep -q '^#*\[glyde\]' "$T/etc/pacman.conf"; then
+        if curl -fsI --max-time 15 https://glyde-os.github.io/repo/x86_64/glyde.db >/dev/null 2>&1; then
+            OFF=
+        else
+            OFF='#'
+        fi
+        NOTE=
+        [ -n "$OFF" ] && NOTE=" (off until they are online: Glyde's Update page switches them on)"
+        {
+            echo
+            echo "# Glyde's own updates$NOTE"
+            echo "$OFF[glyde]"
+            echo "${OFF}SigLevel = Required DatabaseOptional"
+            echo "${OFF}Server = https://glyde-os.github.io/repo/\$arch"
+        } >> "$T/etc/pacman.conf"
+    fi
+fi
+echo "%wheel ALL=(ALL:ALL) ALL" > "$T/etc/sudoers.d/10-wheel"
+chmod 440 "$T/etc/sudoers.d/10-wheel"
+mkdir -p "$T/home/$USERNAME/.config/glyde"
+printf '# Glyde (Settings, or this file)\nwallpaper = live:drive\naccent = %s\nkeyboard = %s\n' "$ACCENT" "$KEYS" > "$T/home/$USERNAME/.config/glyde/glyde.conf"
+arch-chroot "$T" chown -R "$USERNAME:$USERNAME" "/home/$USERNAME/.config"
+# the usual folders, in English whatever the language (Glyde looks for pictures in ~/Pictures)
+arch-chroot "$T" runuser -u "$USERNAME" -- env HOME="/home/$USERNAME" LC_ALL=C.UTF-8 xdg-user-dirs-update >/dev/null 2>&1 || true
+
+UNITS=(NetworkManager bluetooth fstrim.timer systemd-timesyncd ufw power-profiles-daemon)
+# the firewall on from the first start (its own defaults: incoming refused, outgoing allowed)
+sed -i 's/^ENABLED=no/ENABLED=yes/' "$T/etc/ufw/ufw.conf" 2>/dev/null || true
+[ -n "$PRINTING" ] && UNITS+=(cups.socket)
+for u in "${UNITS[@]}"; do arch-chroot "$T" systemctl enable "$u" >/dev/null 2>&1 || true; done
+# the Wi-Fi joined on the USB comes along: as a fresh entry with only its name and password (the
+# USB's own file carries the live system's details, and a copied one would not connect)
+if compgen -G "/etc/NetworkManager/system-connections/*" >/dev/null; then
+    mkdir -p "$T/etc/NetworkManager/system-connections"
+    python3 -I - "$T/etc/NetworkManager/system-connections" <<'PY' || echo "Wi-Fi: not brought along (join it again after the start)"
+import configparser, glob, os, sys, uuid
+out = sys.argv[1]
+for f in glob.glob("/etc/NetworkManager/system-connections/*.nmconnection"):
+    k = configparser.ConfigParser(interpolation=None)
+    try:
+        k.read(f)
+    except configparser.Error:
+        continue
+    if k.get("connection", "type", fallback="") not in ("wifi", "802-11-wireless") or not k.has_section("wifi"):
+        continue
+    ssid = k.get("wifi", "ssid", fallback="")
+    mgmt = k.get("wifi-security", "key-mgmt", fallback="")
+    psk = k.get("wifi-security", "psk", fallback="")
+    if not ssid or (mgmt and not psk and mgmt in ("wpa-psk", "sae")):
+        continue
+    name = k.get("connection", "id", fallback=ssid)
+    lines = ["[connection]", f"id={name}", f"uuid={uuid.uuid4()}", "type=wifi", "",
+             "[wifi]", "mode=infrastructure", f"ssid={ssid}", ""]
+    if mgmt:
+        lines += ["[wifi-security]", f"key-mgmt={mgmt}"] + ([f"psk={psk}"] if psk else []) + [""]
+    lines += ["[ipv4]", "method=auto", "", "[ipv6]", "addr-gen-mode=default", "method=auto", ""]
+    dst = os.path.join(out, os.path.basename(f))
+    fd = os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as w:
+        w.write("\n".join(lines))
+    print(f"Wi-Fi {name} brought along")
+PY
+fi
+
+step 82 "Flathub for the store"
+{ arch-chroot "$T" flatpak remote-add --system --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo \
+  && arch-chroot "$T" flatpak update --system --appstream -y; } >/dev/null 2>&1 || echo "Flathub: later, from the store"
+
+# ---------------------------------------------------------------- the start
+step 86 "The boot loader"
+G="$T/etc/default/grub"
+# The system's name: "Welcome to Glyde OS!" at the start, and in every About page. Arch's package
+# (filesystem) owns the file and would put its own back when updated: a pacman hook keeps ours.
+mkdir -p "$T/usr/local/share/glyde" "$T/etc/pacman.d/hooks"
+cat > "$T/usr/local/share/glyde/os-release" <<'OSR'
+NAME="Glyde OS"
+PRETTY_NAME="Glyde OS"
+ID=glyde
+ID_LIKE=arch
+BUILD_ID=rolling
+ANSI_COLOR="38;2;255;176;0"
+HOME_URL="https://glyde-os.github.io/"
+SUPPORT_URL="https://github.com/Glyde-Os/glyde-os/issues"
+BUG_REPORT_URL="https://github.com/Glyde-Os/glyde-os/issues"
+LOGO=glyde
+OSR
+cat > "$T/etc/pacman.d/hooks/glyde-os-release.hook" <<'HOOK'
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Package
+Target = filesystem
+
+[Action]
+Description = Keeping the system's name: Glyde OS
+When = PostTransaction
+Exec = /usr/bin/cp /usr/local/share/glyde/os-release /usr/lib/os-release
+HOOK
+cp "$T/usr/local/share/glyde/os-release" "$T/usr/lib/os-release"
+sed -i -E 's/^GRUB_DISTRIBUTOR=.*/GRUB_DISTRIBUTOR="Glyde"/; s/^GRUB_CMDLINE_LINUX_DEFAULT=.*/GRUB_CMDLINE_LINUX_DEFAULT="loglevel=3 quiet"/' "$G"
+if [ -n "$ENCRYPT" ]; then
+    UUID=$(blkid -s UUID -o value "$ROOT")
+    sed -i -E "s|^GRUB_CMDLINE_LINUX=.*|GRUB_CMDLINE_LINUX=\"rd.luks.name=$UUID=glyde\"|" "$G"
+    # the password asked in the start (on Glyde's splash)
+    sed -i -E '/^HOOKS=/ s/\bblock\b/block sd-encrypt/' "$T/etc/mkinitcpio.conf"
+fi
+[ -n "$NVIDIA" ] && sed -i -E '/^GRUB_CMDLINE_LINUX_DEFAULT=/ s/"$/ nvidia_drm.modeset=1"/' "$G"
+# other systems on the PC: in the boot menu
+OTHERS=$(os-prober 2>/dev/null | grep -v "^$" || true)
+if [ -n "$OTHERS" ]; then
+    sed -i -E 's/^#?GRUB_DISABLE_OS_PROBER=.*/GRUB_DISABLE_OS_PROBER=false/' "$G"
+    grep -q '^GRUB_DISABLE_OS_PROBER=' "$G" || echo 'GRUB_DISABLE_OS_PROBER=false' >> "$G"
+fi
+if [ -n "$UEFI" ]; then
+    arch-chroot "$T" grub-install --target=x86_64-efi --efi-directory="$BOOTDIR" --bootloader-id=Glyde >/dev/null
+    # also where firmware that forgets its entries looks (only on Glyde's own EFI partition)
+    [ -n "$NEW_ESP" ] && arch-chroot "$T" grub-install --target=x86_64-efi --efi-directory="$BOOTDIR" --removable >/dev/null
+else
+    arch-chroot "$T" grub-install --target=i386-pc "$DISK" >/dev/null
+fi
+
+step 90 "Glyde's start: splash and login screen"
+PARTS=(splash login)
+# alone on the PC: the menu hidden; with another system: the menu shows (5 seconds)
+if [ -z "$OTHERS" ]; then PARTS=(menu "${PARTS[@]}"); else sed -i -E 's/^GRUB_TIMEOUT=.*/GRUB_TIMEOUT=5/' "$G"; fi
+NEW_UID=$(arch-chroot "$T" id -u "$USERNAME")
+arch-chroot "$T" env PKEXEC_UID="$NEW_UID" /usr/local/share/glyde/setup/tools/install-boot.sh "${PARTS[@]}"
+if [ -n "$AUTOLOGIN" ]; then
+    printf '\n# log in by itself (the installer)\n[initial_session]\ncommand = "/usr/local/bin/glyde-session"\nuser = "%s"\n' "$USERNAME" >> "$T/etc/greetd/config.toml"
+fi
+
+step 99 "Finishing"
+sync
+# what the install left running in it (pacman's gpg-agent) lets go first
+arch-chroot "$T" gpgconf --homedir /etc/pacman.d/gnupg --kill all >/dev/null 2>&1 || true
+pkill -f -- "$T/" 2>/dev/null || true
+sleep 1
+umount -R "$T" 2>/dev/null || { sleep 3; umount -R "$T" 2>/dev/null; } || umount -R -l "$T"
+[ -n "$ENCRYPT" ] && { cryptsetup close glyde 2>/dev/null || true; }
+trap - EXIT
+step 100 "Glyde is installed"
+echo "DONE"

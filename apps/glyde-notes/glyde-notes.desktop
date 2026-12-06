@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Glyde Notes
+GenericName=Text Editor
+Comment=Write and edit text and code
+Exec=glyde-notes %F
+Icon=os.glyde.Notes
+Terminal=false
+Categories=Utility;TextEditor;GTK;
+MimeType=text/plain;text/markdown;text/x-python;application/x-shellscript;text/x-csrc;text/x-chdr;text/x-c++src;text/x-rust;application/json;application/xml;text/html;text/css;application/javascript;application/toml;application/x-yaml;
+Keywords=text;editor;notes;code;write;
+StartupWMClass=os.glyde.Notes

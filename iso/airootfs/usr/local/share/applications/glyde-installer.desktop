@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Install Glyde OS
+Comment=Install Glyde on this computer
+Exec=glyde-installer
+Icon=system-software-install
+Terminal=false
+Categories=System;
+Keywords=install;installer;setup;disk;
+StartupWMClass=os.glyde.Installer

@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=Glyde
+Comment=Glyde OS: the cockpit desktop
+Exec=/usr/local/bin/glyde-session
+Type=Application
+DesktopNames=Glyde

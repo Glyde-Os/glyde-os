@@ -1,0 +1,10 @@
+NAME="Glyde OS"
+PRETTY_NAME="Glyde OS (live USB)"
+ID=glyde
+ID_LIKE=arch
+BUILD_ID=rolling
+ANSI_COLOR="38;2;255;176;0"
+HOME_URL="https://glyde-os.github.io/"
+SUPPORT_URL="https://github.com/Glyde-Os/glyde-os/issues"
+BUG_REPORT_URL="https://github.com/Glyde-Os/glyde-os/issues"
+LOGO=glyde

@@ -1,0 +1,52 @@
+/* Glyde's colours for GTK 4 programs: written by Glyde, changed with the accent */
+:root {
+  --accent-color: ACCENT; --accent-bg-color: ACCENT; --accent-fg-color: ON_ACCENT;
+  --window-bg-color: #0f0f12; --window-fg-color: #e8e4e0;
+  --view-bg-color: #0b0b0d; --view-fg-color: #e8e4e0;
+  --headerbar-bg-color: #0f0f12; --headerbar-fg-color: #e8e4e0; --headerbar-backdrop-color: #0f0f12;
+  --headerbar-border-color: #23232a; --headerbar-shade-color: #23232a;
+  --sidebar-bg-color: #0f0f12; --sidebar-fg-color: #e8e4e0; --sidebar-backdrop-color: #0f0f12;
+  --sidebar-border-color: #23232a; --sidebar-shade-color: transparent;
+  --secondary-sidebar-bg-color: #0f0f12; --secondary-sidebar-fg-color: #e8e4e0; --secondary-sidebar-backdrop-color: #0f0f12;
+  --secondary-sidebar-border-color: #23232a;
+  --card-bg-color: #15151a; --card-fg-color: #e8e4e0; --card-shade-color: #23232a;
+  --dialog-bg-color: #0f0f12; --dialog-fg-color: #e8e4e0;
+  --popover-bg-color: #15151a; --popover-fg-color: #e8e4e0; --popover-shade-color: #23232a;
+  --overview-bg-color: #0b0b0d; --overview-fg-color: #e8e4e0;
+  --thumbnail-bg-color: #15151a; --thumbnail-fg-color: #e8e4e0;
+  --shade-color: rgba(0, 0, 0, 0.4);
+}
+@define-color accent_color ACCENT;
+@define-color accent_bg_color ACCENT;
+@define-color accent_fg_color ON_ACCENT;
+@define-color window_bg_color #0f0f12;
+@define-color window_fg_color #e8e4e0;
+@define-color view_bg_color #0b0b0d;
+@define-color view_fg_color #e8e4e0;
+@define-color headerbar_bg_color #0f0f12;
+@define-color headerbar_fg_color #e8e4e0;
+@define-color headerbar_border_color #23232a;
+@define-color sidebar_bg_color #0f0f12;
+@define-color sidebar_fg_color #e8e4e0;
+@define-color card_bg_color #15151a;
+@define-color card_fg_color #e8e4e0;
+@define-color dialog_bg_color #0f0f12;
+@define-color dialog_fg_color #e8e4e0;
+@define-color popover_bg_color #15151a;
+@define-color popover_fg_color #e8e4e0;
+@define-color theme_bg_color #0f0f12;
+@define-color theme_fg_color #e8e4e0;
+@define-color theme_base_color #0b0b0d;
+@define-color theme_text_color #e8e4e0;
+@define-color theme_selected_bg_color ACCENT;
+@define-color theme_selected_fg_color ON_ACCENT;
+@define-color borders #23232a;
+
+/* lists at the side, like the settings' own */
+.navigation-sidebar > row { border-radius: 8px; }
+.navigation-sidebar > row:selected, placessidebar row:selected {
+  background-color: alpha(ACCENT, 0.12);
+  box-shadow: inset 3px 0 0 ACCENT;
+}
+popover > contents, popover.background > contents { border: 1px solid #23232a; }
+dialog, window.dialog, window.messagedialog { background-color: #0f0f12; }

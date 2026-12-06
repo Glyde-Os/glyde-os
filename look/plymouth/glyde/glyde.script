@@ -1,0 +1,78 @@
+# Glyde's boot splash: black, the GLYDE wordmark, and under it a thin line in the accent with a
+# light running along it, left to right, like road lights passing. The same on shutdown.
+# A disk password (if the disk is encrypted) is asked below the line, as dots.
+
+Window.SetBackgroundTopColor(0, 0, 0);
+Window.SetBackgroundBottomColor(0, 0, 0);
+
+sw = Window.GetWidth();
+sh = Window.GetHeight();
+
+logo_image = Image("wordmark.png");
+lw = sw * 0.20;
+lh = logo_image.GetHeight() * lw / logo_image.GetWidth();
+logo = Sprite(logo_image.Scale(lw, lh));
+lx = (sw - lw) / 2;
+ly = sh * 0.46 - lh / 2;
+logo.SetPosition(lx, ly, 1);
+logo.SetOpacity(0);
+
+road_w = sw * 0.30;
+road_x = (sw - road_w) / 2;
+road_y = ly + lh * 1.55;
+line = Sprite(Image("line.png").Scale(road_w, 2));
+line.SetPosition(road_x, road_y, 1);
+line.SetOpacity(0);
+
+glow_image = Image("glow.png");
+gw = road_w * 0.28;
+gh = glow_image.GetHeight() * gw / glow_image.GetWidth();
+glow = Sprite(glow_image.Scale(gw, gh));
+glow.SetOpacity(0);
+
+frame = 0;
+
+fun refresh_callback() {
+    frame++;
+    s = frame / 50;
+    in = Math.Min(s / 0.9, 1);
+    logo.SetOpacity(in);
+    line.SetOpacity(in * 0.9);
+    # one pass every 1.6 s, fading in and out at the ends of the line
+    p = s / 1.6 - Math.Int(s / 1.6);
+    p = p * p * (3 - 2 * p);
+    glow.SetPosition(road_x - gw / 2 + p * road_w, road_y + 1 - gh / 2, 2);
+    glow.SetOpacity(in * Math.Sin(p * 3.14159));
+}
+Plymouth.SetRefreshFunction(refresh_callback);
+
+# ---- a disk password, if one is asked
+
+prompt_sprite = Sprite();
+dots_sprite = Sprite();
+
+fun display_password_callback(prompt, bullets) {
+    prompt_sprite.SetOpacity(1);
+    dots_sprite.SetOpacity(1);
+    prompt_sprite.SetImage(Image.Text(prompt, 0.65, 0.63, 0.6, 1, "Sans 12"));
+    prompt_sprite.SetPosition((sw - prompt_sprite.GetImage().GetWidth()) / 2, road_y + sh * 0.05, 3);
+    dots = "";
+    for (i = 0; i < bullets && i < 40; i++)
+        dots = dots + "• ";
+    if (bullets == 0)
+        dots = " ";
+    dots_sprite.SetImage(Image.Text(dots, 0.91, 0.89, 0.88, 1, "Sans 16"));
+    dots_sprite.SetPosition((sw - dots_sprite.GetImage().GetWidth()) / 2, road_y + sh * 0.05 + 32, 3);
+}
+Plymouth.SetDisplayPasswordFunction(display_password_callback);
+
+fun display_normal_callback() {
+    prompt_sprite.SetOpacity(0);
+    dots_sprite.SetOpacity(0);
+}
+Plymouth.SetDisplayNormalFunction(display_normal_callback);
+
+# (boot messages stay hidden: quiet is the point)
+fun message_callback(text) {
+}
+Plymouth.SetMessageFunction(message_callback);

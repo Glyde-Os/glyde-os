@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Glyde Files
+GenericName=Files
+Comment=Your folders and this PC: drives, memory, processor
+Exec=glyde-files %U
+Icon=os.glyde.Files
+Terminal=false
+Categories=System;FileTools;FileManager;GTK;
+MimeType=inode/directory;
+Keywords=files;folders;drives;disk;explorer;file manager;
+StartupWMClass=os.glyde.Files

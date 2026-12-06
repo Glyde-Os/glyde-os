@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Glyde Music
+GenericName=Music Player
+Comment=Play the songs in your Music folder
+Exec=glyde-music %F
+Icon=os.glyde.Music
+Terminal=false
+Categories=AudioVideo;Audio;Player;GTK;
+MimeType=audio/mpeg;audio/flac;audio/ogg;audio/x-vorbis+ogg;audio/opus;audio/mp4;audio/aac;audio/x-wav;
+Keywords=music;songs;player;audio;
+StartupWMClass=os.glyde.Music

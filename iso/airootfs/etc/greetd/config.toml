@@ -1,0 +1,11 @@
+# the live USB: straight into Glyde as "glyde"; after a log out, greetd's text login (user glyde, no password)
+[terminal]
+vt = 1
+
+[initial_session]
+command = "/usr/local/bin/glyde-session"
+user = "glyde"
+
+[default_session]
+command = "agreety --cmd /usr/local/bin/glyde-session"
+user = "greeter"

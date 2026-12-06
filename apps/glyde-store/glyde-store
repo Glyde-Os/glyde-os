@@ -1,0 +1,829 @@
+#!/usr/bin/env python3
+"""Glyde Store: apps to get, from Flathub (no password, each in its own sandbox) and from Arch's own
+repositories (asks the password).
+
+  glyde-store [--search WORDS] [--app ID]
+
+The catalog is Glyde's index of the systems' AppStream data (~/.cache/glyde/store.json, made by
+`glyde store-index`); the drive line searches the same one ("get <words>").
+"""
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import threading
+import urllib.request
+import warnings
+
+sys.path[:0] = [os.path.join(os.path.dirname(os.path.realpath(__file__)), ".."), "/usr/local/lib/glyde"]
+import glyde_ui as ui  # noqa: E402
+
+warnings.filterwarnings("ignore", category=DeprecationWarning)
+import gi  # noqa: E402
+
+from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Pango  # noqa: E402
+
+APP_ID = "os.glyde.Store"
+CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "glyde")
+INDEX = os.path.join(CACHE, "store.json")
+
+# kept in step with compositor/src/store.rs
+FEATURED = [
+    "org.mozilla.firefox", "com.google.Chrome", "com.spotify.Client", "com.discordapp.Discord",
+    "com.valvesoftware.Steam", "org.videolan.VLC", "org.gimp.GIMP", "org.libreoffice.LibreOffice",
+    "com.obsproject.Studio", "org.blender.Blender", "org.inkscape.Inkscape", "org.kde.kdenlive",
+    "com.visualstudio.code", "org.telegram.desktop", "org.signal.Signal", "com.slack.Slack", "us.zoom.Zoom",
+    "org.audacityteam.Audacity", "org.kde.krita", "md.obsidian.Obsidian", "org.chromium.Chromium",
+    "com.brave.Browser", "org.qbittorrent.qBittorrent", "net.lutris.Lutris", "com.heroicgameslauncher.hgl",
+    "org.darktable.Darktable", "org.shotcut.Shotcut", "com.bitwarden.desktop",
+    "org.onlyoffice.desktopeditors", "io.github.flattool.Warehouse",
+]
+
+# (title, AppStream categories)
+SHELVES = [
+    ("Create", {"Graphics", "2DGraphics", "3DGraphics", "Photography"}),
+    ("Watch and listen", {"AudioVideo", "Audio", "Video", "Player"}),
+    ("Play", {"Game"}),
+    ("Work", {"Office", "WordProcessor", "Spreadsheet"}),
+    ("Code", {"Development", "IDE"}),
+    ("Talk", {"Chat", "InstantMessaging", "Email", "VideoConference"}),
+    ("Learn", {"Education", "Science"}),
+    ("Tools", {"Utility", "System"}),
+]
+
+CSS = """
+.store-card { background: #15151a; border-radius: 14px; padding: 14px; box-shadow: inset 0 0 0 1px #23232a; }
+.store-card:hover { background: #1a1a21; box-shadow: inset 0 0 0 1px alpha(@A@, 0.45); }
+.store-name { font-weight: 700; font-size: 10.5pt; color: #e8e4e0; }
+.store-sum { font-size: 9pt; color: #a7a09a; }
+.store-big { font-weight: 800; font-size: 20pt; color: #f4f1ee; }
+.store-hero { padding: 28px 32px; background: linear-gradient(90deg, alpha(@A@, 0.14), transparent 70%); border-bottom: 1px solid #1c1c22; }
+.store-src { font-size: 7.5pt; font-weight: 700; letter-spacing: 1px; padding: 2px 8px; border-radius: 99px; background: #23232a; color: #a7a09a; }
+.store-get { background: @A@; color: #0b0b0d; font-weight: 800; border-radius: 99px; padding: 4px 18px; min-height: 0; }
+.store-get:hover { background: shade(@A@, 1.1); }
+.store-quiet { background: #23232a; color: #e8e4e0; font-weight: 700; border-radius: 99px; padding: 4px 16px; min-height: 0; }
+.store-danger { background: #2a1414; color: #ff7a70; font-weight: 700; border-radius: 99px; padding: 4px 16px; min-height: 0; }
+.store-chip { border-radius: 99px; padding: 4px 14px; background: #15151a; box-shadow: inset 0 0 0 1px #23232a; color: #c9c4bf; font-weight: 600; }
+.store-chip:checked { background: alpha(@A@, 0.2); box-shadow: inset 0 0 0 1px @A@; color: #f4f1ee; }
+.store-about { font-size: 10.5pt; color: #c9c4bf; }
+.store-shot { border-radius: 10px; }
+.store-tile { border-radius: 14px; background: #1c1c22; color: @A@; font-weight: 800; font-size: 20pt; }
+progressbar.store-bar trough { min-height: 4px; background: #23232a; border-radius: 2px; }
+progressbar.store-bar progress { min-height: 4px; background: @A@; border-radius: 2px; }
+"""
+
+
+def load_index():
+    """The catalog; made first when it isn't there (or is old)."""
+    if shutil.which("glyde"):
+        try:
+            subprocess.run(["glyde", "store-index"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    try:
+        with open(INDEX) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return []
+
+
+def lines(cmd):
+    try:
+        out = subprocess.run(cmd, capture_output=True, text=True, timeout=60).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return set()
+    return {ln.strip() for ln in out.splitlines() if ln.strip()}
+
+
+def installed_now():
+    f = lines(["flatpak", "list", "--app", "--columns=application"]) if shutil.which("flatpak") else set()
+    p = lines(["pacman", "-Qq"]) if shutil.which("pacman") else set()
+    return f, p
+
+
+def app_dirs():
+    home = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
+    dirs = [home] + [d for d in (os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":") if d]
+    return [os.path.join(d, "applications") for d in dirs]
+
+
+def native_apps():
+    """The PC's apps by lowercased name: their .desktop file's id (to start them)."""
+    found = {}
+    for d in app_dirs():
+        try:
+            names = os.listdir(d)
+        except OSError:
+            continue
+        for f in names:
+            if not f.endswith(".desktop") or f in found.values():
+                continue
+            try:
+                with open(os.path.join(d, f), errors="replace") as fh:
+                    text = fh.read()
+            except OSError:
+                continue
+            entry = text.split("[Desktop Entry]", 1)[-1].split("\n[", 1)[0]
+            m = re.search(r"^Name=(.+)$", entry, re.M)
+            if m and not re.search(r"^(NoDisplay|Hidden)=true", entry, re.M):
+                found.setdefault(m.group(1).strip().lower(), f)
+    return found
+
+
+def score(e, q):
+    name = e["name"].lower()
+    if name == q or e["id"].lower() == q:
+        return 0
+    if name.startswith(q):
+        return 1
+    if any(w.startswith(q) for w in name.split()):
+        return 2
+    if q in name:
+        return 3
+    if all(w in name or w in e["words"] for w in q.split()):
+        return 4
+    return None
+
+
+def rank(e):
+    try:
+        return FEATURED.index(e["id"])
+    except ValueError:
+        return len(FEATURED)
+
+
+# ---------------------------------------------------------------- pictures (in threads, kept)
+
+_textures = {}
+
+
+def texture_for(path, cb):
+    """A picture file as a texture, given to cb in the main loop (Arch's jxl icons made png first)."""
+    if path in _textures:
+        cb(_textures[path])
+        return
+
+    def work():
+        p = path
+        if p.endswith(".jxl"):
+            out = os.path.join(CACHE, "store-icons", hashlib.sha1(p.encode()).hexdigest()[:16] + ".png")
+            if not os.path.exists(out):
+                os.makedirs(os.path.dirname(out), exist_ok=True)
+                subprocess.run(["magick", p, out], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            p = out
+        try:
+            tex = Gdk.Texture.new_from_filename(p)
+        except GLib.Error:
+            tex = None
+
+        def give():
+            _textures[path] = tex
+            cb(tex)
+
+        GLib.idle_add(give)
+
+    threading.Thread(target=work, daemon=True).start()
+
+
+def web_picture(url, cb):
+    """A screenshot from the web, kept in the cache."""
+    out = os.path.join(CACHE, "store-shots", hashlib.sha1(url.encode()).hexdigest()[:20] + os.path.splitext(url)[1][:5])
+
+    def work():
+        if not os.path.exists(out):
+            try:
+                os.makedirs(os.path.dirname(out), exist_ok=True)
+                req = urllib.request.Request(url, headers={"User-Agent": "glyde-store"})
+                with urllib.request.urlopen(req, timeout=20) as r, open(out + ".part", "wb") as f:
+                    f.write(r.read())
+                os.replace(out + ".part", out)
+            except OSError:
+                GLib.idle_add(cb, None)
+                return
+        texture_for(out, cb)
+
+    threading.Thread(target=work, daemon=True).start()
+
+
+def icon_widget(e, size):
+    """The app's icon, or its first letter on a tile until (or if) there is none."""
+    stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE)
+    tile = Gtk.Label(label=(e["name"][:1] or "?").upper(), css_classes=["store-tile"])
+    tile.set_size_request(size, size)
+    stack.add_named(tile, "tile")
+    # (an Image keeps its size; a Picture would grow with its row)
+    pic = Gtk.Image(pixel_size=size)
+    stack.add_named(pic, "pic")
+    stack.set_size_request(size, size)
+    stack.set_valign(Gtk.Align.CENTER)
+    stack.set_halign(Gtk.Align.CENTER)
+    stack.set_hexpand(False)
+
+    def got(tex):
+        if tex is not None:
+            pic.set_from_paintable(tex)
+            stack.set_visible_child_name("pic")
+
+    if e.get("icon"):
+        texture_for(e["icon"], got)
+    elif e.get("stock"):
+        theme = Gtk.IconTheme.get_for_display(Gdk.Display.get_default())
+        if theme.has_icon(e["stock"]):
+            img = Gtk.Image(icon_name=e["stock"], pixel_size=size)
+            stack.add_named(img, "img")
+            stack.set_visible_child_name("img")
+    return stack
+
+
+# ---------------------------------------------------------------- getting and removing
+
+def command(e, remove, user_flatpaks):
+    if e["source"] == "flathub":
+        if remove:
+            return ["flatpak", "uninstall", "--user" if e["id"] in user_flatpaks else "--system", "--noninteractive", "-y", e["id"]]
+        # (a new PC may have Flathub only for the whole system: the user's own first)
+        return ["sh", "-c", 'flatpak remote-add --user --if-not-exists flathub "$1" && exec flatpak install --user --noninteractive -y flathub "$2"',
+                "sh", "https://dl.flathub.org/repo/flathub.flatpakrepo", e["id"]]
+    if remove:
+        return ["pkexec", "pacman", "-R", "--noconfirm", e["id"]]
+    return ["pkexec", "pacman", "-S", "--needed", "--noconfirm", e["id"]]
+
+
+PACMAN_STEP = re.compile(r"^\((\d+)/(\d+)\) [a-z]")
+
+
+def step(line):
+    """What a line of flatpak's or pacman's output says is being done (as store.rs reads it)."""
+    line = line.strip()
+    for verb in ("Installing ", "Uninstalling ", "Updating "):
+        if line.startswith(verb):
+            r = line[len(verb):]
+            return "the app itself" if r.startswith("app/") and ".Locale/" not in r else "what it runs on"
+    m = PACMAN_STEP.match(line)
+    if m:
+        return f"{m.group(1)} of {m.group(2)}"
+    return "downloading" if line.startswith(":: Retrieving") else None
+
+
+class Job:
+    """Getting or removing one app: progress and the end told to whoever listens."""
+
+    def __init__(self, e, remove, user_flatpaks, done):
+        self.e, self.remove, self.step, self.listeners = e, remove, "", []
+        self.done = done
+        threading.Thread(target=self.run, args=(command(e, remove, user_flatpaks),), daemon=True).start()
+
+    def tell(self):
+        for f in list(self.listeners):
+            f(self)
+
+    def run(self, cmd):
+        err = ""
+        try:
+            p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            for raw in p.stdout:
+                s = step(raw.decode(errors="replace"))
+                if s and s != self.step:
+                    self.step = s
+                    GLib.idle_add(self.tell)
+            err = p.stderr.read().decode(errors="replace")
+            code = p.wait()
+        except OSError as ex:
+            code, err = -1, str(ex)
+        if code == 0:
+            result = None
+        elif code in (126, 127) and self.e["source"] == "arch":
+            result = "no password given"
+        else:
+            result = next((ln.strip() for ln in reversed(err.splitlines()) if ln.strip()), "it failed")
+        GLib.idle_add(self.done, self, result)
+
+
+# ---------------------------------------------------------------- the window
+
+class Window(Adw.ApplicationWindow):
+    def __init__(self, app):
+        super().__init__(application=app)
+        self.app = app
+        self.add_css_class("glyde")
+        self.set_default_size(1120, 780)
+        self.set_title("Glyde Store")
+        self.apps, self.by_id = [], {}
+        self.flatpaks, self.packages, self.user_flatpaks = set(), set(), set()
+        self.native = {}
+        self.jobs = {}  # id -> Job
+        self.buttons = {}  # id -> [refresh functions]
+
+        self.nav = Adw.NavigationView()
+        hb = Adw.HeaderBar()
+        brand = Gtk.Label(label="GLYDE STORE", css_classes=["brand-small"])
+        hb.pack_start(brand)
+        self.search = Gtk.SearchEntry(placeholder_text="Search apps", width_chars=34)
+        self.search.connect("search-changed", lambda s: self.show_search())
+        self.search.connect("activate", lambda s: self.open_first())
+        self.stack = Adw.ViewStack()
+        sw = Adw.ViewSwitcher(stack=self.stack, policy=Adw.ViewSwitcherPolicy.WIDE)
+        hb.set_title_widget(sw)
+        hb.pack_end(self.search)
+
+        self.discover = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.results = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.disc_stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE)
+        self.disc_stack.add_named(Gtk.ScrolledWindow(child=self.discover, vexpand=True), "home")
+        self.disc_stack.add_named(Gtk.ScrolledWindow(child=self.results, vexpand=True), "search")
+        loading = Adw.StatusPage(title="Reading the catalog…", description="Flathub and Arch's apps")
+        self.disc_stack.add_named(loading, "loading")
+        self.disc_stack.set_visible_child_name("loading")
+        self.stack.add_titled_with_icon(self.disc_stack, "discover", "Discover", "starred-symbolic")
+
+        self.installed = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.stack.add_titled_with_icon(Gtk.ScrolledWindow(child=self.installed, vexpand=True), "installed", "Installed", "folder-download-symbolic")
+        self.updates = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.stack.add_titled_with_icon(Gtk.ScrolledWindow(child=self.updates, vexpand=True), "updates", "Updates", "software-update-available-symbolic")
+        self.stack.connect("notify::visible-child-name", lambda *a: self.on_tab())
+
+        self.status = Gtk.Label(xalign=0, hexpand=True, css_classes=["statusbar"])
+        tv = Adw.ToolbarView()
+        tv.add_top_bar(hb)
+        self.toasts = Adw.ToastOverlay(child=self.stack)
+        tv.set_content(self.toasts)
+        tv.add_bottom_bar(self.status)
+        self.nav.add(Adw.NavigationPage(child=tv, title="Glyde Store", tag="main"))
+        self.set_content(self.nav)
+
+        keys = Gtk.EventControllerKey()
+        keys.connect("key-pressed", self.on_key)
+        self.add_controller(keys)
+        self.pending_search, self.pending_app = None, None
+        threading.Thread(target=self.load, daemon=True).start()
+
+    # ------------------------------------------------------------ data
+    def load(self):
+        apps = load_index()
+        inst = installed_now()
+        user = lines(["flatpak", "list", "--user", "--app", "--columns=application"]) if shutil.which("flatpak") else set()
+        self.native = native_apps()
+        GLib.idle_add(self.loaded, apps, inst, user)
+
+    def loaded(self, apps, inst, user):
+        self.apps = apps
+        self.by_id = {e["id"]: e for e in apps}
+        self.flatpaks, self.packages = inst
+        self.user_flatpaks = user
+        if not apps:
+            self.disc_stack.add_named(Adw.StatusPage(
+                title="No catalog", icon_name="dialog-warning-symbolic",
+                description="Install flatpak and add Flathub, or install archlinux-appstream-data."), "empty")
+            self.disc_stack.set_visible_child_name("empty")
+            return
+        self.build_discover()
+        self.disc_stack.set_visible_child_name("home")
+        self.status.set_label(f"{len(apps)} apps · Flathub and Arch")
+        if self.pending_search:
+            self.search.set_text(self.pending_search)
+        if self.pending_app and self.pending_app in self.by_id:
+            self.open_app(self.by_id[self.pending_app])
+
+    def refresh_installed(self):
+        def work():
+            inst = installed_now()
+            user = lines(["flatpak", "list", "--user", "--app", "--columns=application"]) if shutil.which("flatpak") else set()
+            native = native_apps()
+
+            def give():
+                self.native = native
+                self.flatpaks, self.packages = inst
+                self.user_flatpaks = user
+                self.redraw_buttons()
+                if self.stack.get_visible_child_name() == "installed":
+                    self.build_installed()
+
+            GLib.idle_add(give)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def got(self, e):
+        """Got from the store (it can be removed here)."""
+        return e["id"] in (self.flatpaks if e["source"] == "flathub" else self.packages)
+
+    def is_installed(self, e):
+        """On the PC: from the store, or an app of the same name installed some other way."""
+        return self.got(e) or e["name"].lower() in self.native
+
+    # ------------------------------------------------------------ pieces
+    def get_button(self, e, big=False):
+        """GET / a progress bar / OPEN and REMOVE, kept true to what is going on."""
+        box = Gtk.Box(spacing=8, valign=Gtk.Align.CENTER)
+        bar = Gtk.ProgressBar(css_classes=["store-bar"], valign=Gtk.Align.CENTER)
+        bar.set_size_request(110 if big else 70, -1)
+
+        def refresh(*_):
+            child = box.get_first_child()
+            while child:
+                nxt = child.get_next_sibling()
+                box.remove(child)
+                child = nxt
+            job = self.jobs.get(e["id"])
+            if job:
+                what = Gtk.Label(css_classes=["store-sum"])
+
+                def said(j, what=what):
+                    verb = "Removing" if j.remove else "Getting"
+                    what.set_label(f"{verb}: {j.step}" if j.step and big else verb)
+
+                said(job)
+                box.append(what)
+                box.append(bar)
+                job.listeners.append(said)
+
+                def pulse(bar=bar):
+                    if e["id"] not in self.jobs or bar.get_parent() is None:
+                        return False
+                    bar.pulse()
+                    return True
+
+                bar.set_pulse_step(0.08)
+                GLib.timeout_add(120, pulse)
+            elif self.is_installed(e):
+                b = Gtk.Button(label="Open", css_classes=["store-quiet"])
+                b.connect("clicked", lambda b: self.open_installed(e))
+                box.append(b)
+                if big and self.got(e):
+                    r = Gtk.Button(label="Remove", css_classes=["store-danger"])
+                    r.connect("clicked", lambda b: self.ask_remove(e))
+                    box.append(r)
+            else:
+                b = Gtk.Button(label="Get", css_classes=["store-get"])
+                b.connect("clicked", lambda b: self.start(e, False))
+                box.append(b)
+
+        refresh()
+        self.buttons.setdefault(e["id"], []).append(refresh)
+        return box
+
+    def redraw_buttons(self, only=None):
+        for i, fs in list(self.buttons.items()):
+            if only is None or i == only:
+                for f in fs:
+                    f()
+
+    def card(self, e):
+        b = Gtk.Box(spacing=12, css_classes=["store-card"])
+        b.append(icon_widget(e, 48))
+        t = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, hexpand=True, valign=Gtk.Align.CENTER)
+        t.append(Gtk.Label(label=e["name"], xalign=0, ellipsize=Pango.EllipsizeMode.END, css_classes=["store-name"]))
+        t.append(Gtk.Label(label=e["summary"], xalign=0, ellipsize=Pango.EllipsizeMode.END, lines=2, wrap=True,
+                           max_width_chars=30, css_classes=["store-sum"]))
+        b.append(t)
+        b.append(self.get_button(e))
+        click = Gtk.GestureClick()
+        click.connect("released", lambda g, n, x, y: self.open_app(e))
+        t.add_controller(click)
+        b.set_cursor(Gdk.Cursor.new_from_name("pointer"))
+        return b
+
+    def grid(self, entries):
+        fb = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True, min_children_per_line=2,
+                         max_children_per_line=4, column_spacing=12, row_spacing=12)
+        for e in entries:
+            fb.append(self.card(e))
+        return fb
+
+    def heading(self, text, sub=None):
+        b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, margin_top=26, margin_bottom=12)
+        b.append(Gtk.Label(label=text.upper(), xalign=0, css_classes=["caps"]))
+        if sub:
+            b.append(Gtk.Label(label=sub, xalign=0, css_classes=["faint"]))
+        return b
+
+    def page(self, box):
+        """Content with the page's margins."""
+        return Adw.Clamp(child=box, maximum_size=1200, margin_start=28, margin_end=28, margin_bottom=40)
+
+    # ------------------------------------------------------------ discover
+    def build_discover(self):
+        self.buttons.clear()
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        hero = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, css_classes=["store-hero"])
+        hero.append(Gtk.Label(label="Apps for the road", xalign=0, css_classes=["store-big"]))
+        hero.append(Gtk.Label(label="Flathub's apps install without a password, each in its own sandbox. "
+                              "Or type “get” and a name in the drive line.", xalign=0, wrap=True, css_classes=["dim"]))
+        self.discover.append(hero)
+        featured = [self.by_id[i] for i in FEATURED if i in self.by_id][:12]
+        body.append(self.heading("Popular"))
+        body.append(self.grid(featured))
+        chips = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=10, column_spacing=8, row_spacing=8)
+        self.shelf_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        first = None
+        for title, cats in SHELVES:
+            t = Gtk.ToggleButton(label=title, css_classes=["store-chip"])
+            if first is None:
+                first = t
+            else:
+                t.set_group(first)
+            t.connect("toggled", lambda b, c=cats, n=title: b.get_active() and self.show_shelf(n, c))
+            chips.append(t)
+        body.append(self.heading("Browse"))
+        body.append(chips)
+        body.append(self.shelf_box)
+        self.discover.append(self.page(body))
+        first.set_active(True)
+
+    def show_shelf(self, title, cats):
+        c = self.shelf_box.get_first_child()
+        while c:
+            n = c.get_next_sibling()
+            self.shelf_box.remove(c)
+            c = n
+        hits = [e for e in self.apps if cats & set(e["cats"])]
+        hits.sort(key=lambda e: (rank(e), e["source"] != "flathub", e["name"].lower()))
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, margin_top=16)
+        box.append(self.grid(hits[:24]))
+        if len(hits) > 24:
+            more = Gtk.Label(label=f"{len(hits) - 24} more: search for them", css_classes=["faint"], margin_top=12)
+            box.append(more)
+        self.shelf_box.append(box)
+
+    # ------------------------------------------------------------ search
+    def show_search(self):
+        q = self.search.get_text().strip().lower()
+        self.stack.set_visible_child_name("discover")
+        if not self.apps:
+            return
+        if not q:
+            self.disc_stack.set_visible_child_name("home")
+            return
+        c = self.results.get_first_child()
+        while c:
+            n = c.get_next_sibling()
+            self.results.remove(c)
+            c = n
+        hits = []
+        for e in self.apps:
+            s = score(e, q)
+            if s is not None:
+                hits.append((s, rank(e), e["source"] != "flathub", len(e["name"]), e))
+        hits.sort(key=lambda h: h[:4])
+        self.found = [h[4] for h in hits]
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        box.append(self.heading(f"{len(hits)} found" if hits else "Nothing found",
+                                None if hits else "Try other words: what it does (“photo editor”) or its name."))
+        if hits:
+            box.append(self.grid(self.found[:60]))
+        self.results.append(self.page(box))
+        self.disc_stack.set_visible_child_name("search")
+
+    def open_first(self):
+        if getattr(self, "found", None) and self.search.get_text().strip():
+            self.open_app(self.found[0])
+
+    # ------------------------------------------------------------ one app
+    def open_app(self, e):
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        top = Gtk.Box(spacing=22, css_classes=["store-hero"])
+        top.append(icon_widget(e, 96))
+        t = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, hexpand=True, valign=Gtk.Align.CENTER)
+        t.append(Gtk.Label(label=e["name"], xalign=0, wrap=True, css_classes=["store-big"]))
+        t.append(Gtk.Label(label=e["summary"], xalign=0, wrap=True, css_classes=["dim"]))
+        meta = Gtk.Box(spacing=8)
+        src = "FLATHUB" if e["source"] == "flathub" else "ARCH"
+        meta.append(Gtk.Label(label=src, css_classes=["store-src"]))
+        if e.get("dev"):
+            meta.append(Gtk.Label(label=e["dev"], css_classes=["faint"]))
+        t.append(meta)
+        top.append(t)
+        top.append(self.get_button(e, big=True))
+        body.append(top)
+
+        inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        if e.get("shots"):
+            car = Adw.Carousel(spacing=16, allow_scroll_wheel=False)
+            car.set_size_request(-1, 420)
+            for url in e["shots"]:
+                pic = Gtk.Picture(content_fit=Gtk.ContentFit.CONTAIN, css_classes=["store-shot"], hexpand=True)
+                web_picture(url, lambda tex, p=pic: tex is not None and p.set_paintable(tex))
+                car.append(pic)
+            over = Gtk.Overlay(child=car, margin_top=24)
+            if len(e["shots"]) > 1:
+                def go(d, car=car):
+                    i = round(car.get_position()) + d
+                    if 0 <= i < car.get_n_pages():
+                        car.scroll_to(car.get_nth_page(i), True)
+
+                for d, icon, side in ((-1, "go-previous-symbolic", Gtk.Align.START), (1, "go-next-symbolic", Gtk.Align.END)):
+                    b = Gtk.Button(icon_name=icon, css_classes=["circular", "osd"], halign=side, valign=Gtk.Align.CENTER,
+                                   margin_start=8, margin_end=8)
+                    b.connect("clicked", lambda b, d=d: go(d))
+                    over.add_overlay(b)
+            inner.append(over)
+            if len(e["shots"]) > 1:
+                inner.append(Adw.CarouselIndicatorDots(carousel=car))
+        if e.get("about"):
+            inner.append(self.heading("About"))
+            inner.append(Gtk.Label(label=e["about"], xalign=0, wrap=True, css_classes=["store-about"]))
+        facts = []
+        if e.get("license"):
+            facts.append(("Licence", e["license"]))
+        facts.append(("From", "Flathub · runs in a sandbox" if e["source"] == "flathub" else "Arch Linux's repositories"))
+        facts.append(("Id", e["id"]))
+        inner.append(self.heading("Details"))
+        for k, v in facts:
+            row = Gtk.Box(spacing=12)
+            row.append(Gtk.Label(label=k, xalign=0, width_chars=10, css_classes=["faint"]))
+            row.append(Gtk.Label(label=v, xalign=0, wrap=True, selectable=True, css_classes=["dim"]))
+            inner.append(row)
+        if e.get("web"):
+            link = Gtk.LinkButton(uri=e["web"], label=e["web"], halign=Gtk.Align.START)
+            inner.append(link)
+        body.append(self.page(inner))
+
+        hb = Adw.HeaderBar()
+        tv = Adw.ToolbarView()
+        tv.add_top_bar(hb)
+        tv.set_content(Gtk.ScrolledWindow(child=body, vexpand=True))
+        self.nav.push(Adw.NavigationPage(child=tv, title=e["name"]))
+
+    # ------------------------------------------------------------ installed and updates
+    def on_tab(self):
+        name = self.stack.get_visible_child_name()
+        if name == "installed":
+            self.build_installed()
+        elif name == "updates":
+            self.build_updates()
+
+    def clear(self, box):
+        c = box.get_first_child()
+        while c:
+            n = c.get_next_sibling()
+            box.remove(c)
+            c = n
+
+    def build_installed(self):
+        self.clear(self.installed)
+        mine = sorted((e for e in self.apps if self.got(e)), key=lambda e: e["name"].lower())
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        box.append(self.heading(f"{len(mine)} installed", "Apps from Flathub, and Arch's desktop apps on this PC"))
+        if mine:
+            box.append(self.grid(mine))
+        self.installed.append(self.page(box))
+
+    def build_updates(self):
+        self.clear(self.updates)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        box.append(self.heading("Flathub", "Looking for updates…"))
+        self.updates.append(self.page(box))
+
+        def work():
+            out = ""
+            if shutil.which("flatpak"):
+                try:
+                    out = subprocess.run(["flatpak", "remote-ls", "--updates", "--columns=application,version"],
+                                         capture_output=True, text=True, timeout=120).stdout
+                except (OSError, subprocess.TimeoutExpired):
+                    pass
+            ups = [ln.split("\t") for ln in out.splitlines() if ln.strip()]
+            GLib.idle_add(self.show_updates, box, ups)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def show_updates(self, box, ups):
+        self.clear(box)
+        if ups:
+            box.append(self.heading(f"Flathub: {len(ups)} update{'s' if len(ups) != 1 else ''}"))
+            for u in ups:
+                e = self.by_id.get(u[0])
+                name = e["name"] if e else u[0]
+                ver = u[1] if len(u) > 1 else ""
+                box.append(Gtk.Label(label=f"{name}  {ver}".strip(), xalign=0, css_classes=["dim"]))
+            b = Gtk.Button(label="Update all", css_classes=["store-get"], halign=Gtk.Align.START, margin_top=14)
+            b.connect("clicked", lambda b: self.update_all(b))
+            box.append(b)
+        else:
+            box.append(self.heading("Flathub", "Everything is up to date."))
+        box.append(self.heading("The system",
+                                "Arch's packages and Glyde itself: the bar says when updates wait; type “update” in the drive line."))
+
+    def update_all(self, button):
+        button.set_sensitive(False)
+        button.set_label("Updating…")
+
+        def work():
+            ok = True
+            for scope in ("--user", "--system"):
+                try:
+                    r = subprocess.run(["flatpak", "update", scope, "--noninteractive", "-y"], capture_output=True, timeout=3600)
+                    ok = ok and r.returncode == 0
+                except (OSError, subprocess.TimeoutExpired):
+                    ok = False
+            GLib.idle_add(lambda: (self.toast("Updated" if ok else "Some updates did not finish"), self.build_updates()))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    # ------------------------------------------------------------ doing
+    def start(self, e, remove):
+        if e["id"] in self.jobs:
+            return
+        if e["source"] == "flathub" and not shutil.which("flatpak"):
+            self.toast("Flathub's apps need flatpak")
+            return
+        self.jobs[e["id"]] = Job(e, remove, self.user_flatpaks, self.finished)
+        self.redraw_buttons(e["id"])
+
+    def finished(self, job, err):
+        self.jobs.pop(job.e["id"], None)
+        name = job.e["name"]
+        if err:
+            self.toast(f"{name} could not be {'removed' if job.remove else 'got'}: {err}")
+        else:
+            self.toast(f"{name} is removed" if job.remove else f"{name} is ready: it is in the drive line")
+            have = self.flatpaks if job.e["source"] == "flathub" else self.packages
+            (have.discard if job.remove else have.add)(job.e["id"])
+        self.refresh_installed()
+        self.redraw_buttons(job.e["id"])
+
+    def ask_remove(self, e):
+        d = Adw.AlertDialog(heading=f"Remove {e['name']}?",
+                            body="Its settings and files in your home folder stay." if e["source"] == "flathub"
+                            else "Only the app goes; what it brought along stays.")
+        d.add_response("cancel", "Keep")
+        d.add_response("remove", "Remove")
+        d.set_response_appearance("remove", Adw.ResponseAppearance.DESTRUCTIVE)
+        d.connect("response", lambda d, r: r == "remove" and self.start(e, True))
+        d.present(self)
+
+    def open_installed(self, e):
+        if not self.got(e) and e["name"].lower() in self.native:
+            subprocess.Popen(["gtk-launch", self.native[e["name"].lower()]], stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, start_new_session=True)
+        elif e["source"] == "flathub":
+            subprocess.Popen(["flatpak", "run", e["id"]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        else:
+            files = [f for f in lines(["pacman", "-Qlq", e["id"]]) if f.endswith(".desktop") and "/applications/" in f]
+            if files:
+                subprocess.Popen(["gtk-launch", os.path.basename(sorted(files)[0])], stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL, start_new_session=True)
+
+    def toast(self, text):
+        ui.toast(self.toasts, text)
+
+    def on_key(self, c, keyval, code, state):
+        if keyval == Gdk.KEY_Escape:
+            if self.nav.get_visible_page().get_tag() != "main":
+                self.nav.pop()
+                return True
+            if self.search.get_text():
+                self.search.set_text("")
+                return True
+        if (state & Gdk.ModifierType.CONTROL_MASK) and keyval in (Gdk.KEY_f, Gdk.KEY_l):
+            self.search.grab_focus()
+            return True
+        # typing anywhere searches
+        ch = Gdk.keyval_to_unicode(keyval)
+        if ch and chr(ch).isprintable() and not (state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK)) \
+                and not self.search.has_focus() and self.nav.get_visible_page().get_tag() == "main":
+            self.search.grab_focus()
+            self.search.set_text(self.search.get_text() + chr(ch))
+            self.search.set_position(-1)
+            return True
+        return False
+
+
+class App(Adw.Application):
+    def __init__(self):
+        super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
+        self.win = None
+
+    def do_startup(self):
+        Adw.Application.do_startup(self)
+        ui.start(self, CSS)
+
+    def do_command_line(self, cl):
+        args = cl.get_arguments()[1:]
+        search = app = None
+        i = 0
+        while i < len(args):
+            if args[i] == "--search" and i + 1 < len(args):
+                search, i = args[i + 1], i + 2
+            elif args[i] == "--app" and i + 1 < len(args):
+                app, i = args[i + 1], i + 2
+            else:
+                i += 1
+        if self.win is None:
+            self.win = Window(self)
+        w = self.win
+        if w.apps:
+            if search:
+                w.search.set_text(search)
+            if app and app in w.by_id:
+                w.open_app(w.by_id[app])
+        else:
+            w.pending_search, w.pending_app = search, app
+        w.present()
+        return 0
+
+
+if __name__ == "__main__":
+    sys.exit(App().run(sys.argv))

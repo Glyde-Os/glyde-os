@@ -1,0 +1,589 @@
+#!/usr/bin/env python3
+"""Glyde Pictures: one picture at a time, on Glyde's dark glass, the rest of its folder in a strip below.
+
+  glyde-pictures [PICTURE or FOLDER]
+
+Arrows or the wheel with Ctrl: the next and the one before. Wheel: zoom where the pointer is; drag to
+move. Double-click or 0: fit; 1: actual size. R / Shift+R: turn. F or F11: the whole screen.
+Delete: to the Trash. I: the picture's details.
+"""
+import os
+import sys
+import threading
+import warnings
+
+sys.path[:0] = [os.path.join(os.path.dirname(os.path.realpath(__file__)), ".."), "/usr/local/lib/glyde"]
+import glyde_ui as ui  # noqa: E402
+
+warnings.filterwarnings("ignore", category=DeprecationWarning)
+import gi  # noqa: E402
+
+gi.require_version("Gsk", "4.0")
+gi.require_version("Graphene", "1.0")
+gi.require_version("GdkPixbuf", "2.0")
+from gi.repository import Adw, Gdk, GdkPixbuf, Gio, GLib, GObject, Graphene, Gsk, Gtk, Pango  # noqa: E402
+
+APP_ID = "os.glyde.Pictures"
+EXTS = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".tif", ".tiff", ".svg", ".avif", ".heic", ".ico", ".tga", ".jxl"}
+
+
+def is_picture(name):
+    return os.path.splitext(name)[1].lower() in EXTS
+
+
+def rect(x, y, w, h):
+    return Graphene.Rect().init(x, y, w, h)
+
+
+class Stage(Gtk.Widget):
+    """The picture: fitted, or zoomed around the pointer and dragged about."""
+    __gtype_name__ = "GlydeStage"
+
+    def __init__(self):
+        super().__init__()
+        self.tex = None
+        self.turn = 0  # quarter turns
+        self.zoom = None  # None: fit
+        self.cx = self.cy = 0.5  # the picture's point at the middle of the stage (0..1)
+        self.set_hexpand(True)
+        self.set_vexpand(True)
+        self.set_focusable(True)
+        self.set_overflow(Gtk.Overflow.HIDDEN)
+        sc = Gtk.EventControllerScroll(flags=Gtk.EventControllerScrollFlags.VERTICAL)
+        sc.connect("scroll", self.on_scroll)
+        self.add_controller(sc)
+        self.pointer = (0, 0)
+        mo = Gtk.EventControllerMotion()
+        mo.connect("motion", lambda c, x, y: setattr(self, "pointer", (x, y)))
+        self.add_controller(mo)
+        dr = Gtk.GestureDrag()
+        dr.connect("drag-begin", self.on_drag_begin)
+        dr.connect("drag-update", self.on_drag)
+        self.add_controller(dr)
+        dc = Gtk.GestureClick()
+        dc.connect("pressed", lambda g, n, x, y: n == 2 and self.toggle_fit(x, y))
+        self.add_controller(dc)
+        self.on_zoom = None
+
+    def size(self):
+        if not self.tex:
+            return 1, 1
+        w, h = self.tex.get_width(), self.tex.get_height()
+        return (h, w) if self.turn % 2 else (w, h)
+
+    def fit_scale(self):
+        w, h = self.size()
+        # big ones fit the window; small ones stay their own size
+        return min(self.get_width() / w, self.get_height() / h, 1.0)
+
+    def scale(self):
+        return self.fit_scale() if self.zoom is None else self.zoom
+
+    def set_texture(self, tex):
+        self.tex, self.turn, self.zoom, self.cx, self.cy = tex, 0, None, 0.5, 0.5
+        self.queue_draw()
+        self.zoom_changed()
+
+    def zoom_changed(self):
+        if self.on_zoom:
+            self.on_zoom(self.scale())
+
+    def set_zoom(self, z, at=None):
+        if not self.tex:
+            return
+        old = self.scale()
+        z = max(min(self.fit_scale(), 0.05), min(32.0, z))
+        w, h = self.size()
+        if at is not None:
+            # keep the point under the pointer where it is
+            ax, ay = at
+            sw, sh = self.get_width(), self.get_height()
+            px = self.cx + (ax - sw / 2) / (w * old)
+            py = self.cy + (ay - sh / 2) / (h * old)
+            self.cx = px - (ax - sw / 2) / (w * z)
+            self.cy = py - (ay - sh / 2) / (h * z)
+        self.zoom = None if abs(z - self.fit_scale()) < 1e-3 else z
+        self.clamp()
+        self.queue_draw()
+        self.zoom_changed()
+
+    def clamp(self):
+        w, h = self.size()
+        s = self.scale()
+        for attr, span, room in (("cx", w * s, self.get_width()), ("cy", h * s, self.get_height())):
+            if span <= room:
+                setattr(self, attr, 0.5)
+            else:
+                half = room / 2 / span
+                setattr(self, attr, min(1 - half, max(half, getattr(self, attr))))
+
+    def toggle_fit(self, x=None, y=None):
+        if self.zoom is None:
+            self.set_zoom(1.0, (x, y) if x is not None else None)
+        else:
+            self.zoom = None
+            self.cx = self.cy = 0.5
+            self.queue_draw()
+            self.zoom_changed()
+
+    def on_scroll(self, c, dx, dy):
+        if c.get_current_event_state() & Gdk.ModifierType.CONTROL_MASK:
+            return False  # (the window: next and before)
+        self.set_zoom(self.scale() * (0.85 if dy > 0 else 1 / 0.85), self.pointer)
+        return True
+
+    def on_drag_begin(self, g, x, y):
+        self.drag_from = (self.cx, self.cy)
+
+    def on_drag(self, g, dx, dy):
+        if not self.tex or self.zoom is None:
+            return
+        w, h = self.size()
+        s = self.scale()
+        self.cx = self.drag_from[0] - dx / (w * s)
+        self.cy = self.drag_from[1] - dy / (h * s)
+        self.clamp()
+        self.queue_draw()
+
+    def do_size_allocate(self, w, h, b):
+        self.clamp()
+
+    def do_snapshot(self, s):
+        if not self.tex:
+            return
+        sw, sh = self.get_width(), self.get_height()
+        w, h = self.size()
+        sc = self.scale()
+        dw, dh = w * sc, h * sc
+        x = sw / 2 - self.cx * dw
+        y = sh / 2 - self.cy * dh
+        s.save()
+        s.translate(Graphene.Point().init(x + dw / 2, y + dh / 2))
+        s.rotate(90 * self.turn)
+        tw, th = (dh, dw) if self.turn % 2 else (dw, dh)
+        filt = Gsk.ScalingFilter.NEAREST if sc >= 3 else Gsk.ScalingFilter.TRILINEAR
+        s.append_scaled_texture(self.tex, filt, rect(-tw / 2, -th / 2, tw, th))
+        s.restore()
+
+
+class Window(Adw.ApplicationWindow):
+    def __init__(self, app, start=None):
+        super().__init__(application=app, title="Pictures")
+        self.add_css_class("glyde")
+        self.set_default_size(1100, 760)
+        self.files = []  # paths in the folder
+        self.i = -1
+        self.cache = {}  # path -> Gdk.Texture
+        self.gen = 0
+        self.info_on = False
+
+        self.stage = Stage()
+        self.stage.on_zoom = lambda z: self.zoom_l.set_label(f"{z * 100:.0f} %")
+        self.spinner = Adw.Spinner(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, visible=False)
+        self.spinner.set_size_request(40, 40)
+        self.info = Gtk.Label(xalign=0, valign=Gtk.Align.END, halign=Gtk.Align.START, css_classes=["pic-info"], visible=False,
+                              selectable=True, wrap=True)
+        ov = Gtk.Overlay(child=self.stage)
+        ov.add_overlay(self.spinner)
+        ov.add_overlay(self.info)
+        for side, icon, d in ((Gtk.Align.START, "go-previous-symbolic", -1), (Gtk.Align.END, "go-next-symbolic", 1)):
+            b = Gtk.Button(icon_name=icon, halign=side, valign=Gtk.Align.CENTER, css_classes=["osd", "circular", "nav"])
+            b.connect("clicked", lambda _b, d=d: self.step(d))
+            ov.add_overlay(b)
+        self.empty = Adw.StatusPage(icon_name="image-x-generic-symbolic", title="No picture",
+                                    description="Open one, or drop it here")
+        open_b = Gtk.Button(label="Open…", halign=Gtk.Align.CENTER, css_classes=["pill", "suggested-action"], action_name="win.open")
+        self.empty.set_child(open_b)
+        self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE)
+        self.stack.add_named(self.empty, "empty")
+        self.stack.add_named(ov, "pic")
+
+        # the folder, small, along the bottom
+        self.strip_store = Gtk.StringList()
+        self.strip_sel = Gtk.SingleSelection(model=self.strip_store, autoselect=False)
+        self.strip_sel.connect("notify::selected", self.on_strip)
+        fac = Gtk.SignalListItemFactory()
+        fac.connect("setup", self.strip_setup)
+        fac.connect("bind", self.strip_bind)
+        self.strip = Gtk.ListView(model=self.strip_sel, factory=fac, orientation=Gtk.Orientation.HORIZONTAL, css_classes=["strip"])
+        strip_sc = Gtk.ScrolledWindow(child=self.strip, vscrollbar_policy=Gtk.PolicyType.NEVER, css_classes=["strip-scroll"])
+        strip_sc.set_size_request(-1, 88)
+        self.strip_rev = Gtk.Revealer(child=strip_sc, reveal_child=True)
+        self.thumbs = {}
+        self.thumb_wait = {}
+
+        hb = Adw.HeaderBar()
+        hb.pack_start(Gtk.Button(icon_name="document-open-symbolic", tooltip_text="Open (Ctrl+O)", action_name="win.open"))
+        self.title = Adw.WindowTitle(title="Pictures")
+        hb.set_title_widget(self.title)
+        menu = Gio.Menu()
+        a = Gio.Menu()
+        a.append("Show in Files", "win.folder")
+        a.append("Set as Wallpaper", "win.wallpaper")
+        a.append("Copy", "win.copy")
+        menu.append_section(None, a)
+        b = Gio.Menu()
+        b.append("Details", "win.info")
+        b.append("Move to Trash", "win.trash")
+        menu.append_section(None, b)
+        hb.pack_end(Gtk.MenuButton(icon_name="open-menu-symbolic", menu_model=menu))
+        hb.pack_end(Gtk.Button(icon_name="view-fullscreen-symbolic", tooltip_text="Whole screen (F)", action_name="win.full"))
+        for icon, tip, act in (("object-rotate-right-symbolic", "Turn (R)", "win.turn"),
+                               ("zoom-fit-best-symbolic", "Fit (0)", "win.fit")):
+            hb.pack_end(Gtk.Button(icon_name=icon, tooltip_text=tip, action_name=act))
+        self.zoom_l = Gtk.Label(css_classes=["dim", "numeric"])
+        hb.pack_end(self.zoom_l)
+        self.hb = hb
+
+        tv = Adw.ToolbarView()
+        tv.add_top_bar(hb)
+        self.toasts = Adw.ToastOverlay(child=self.stack)
+        tv.set_content(self.toasts)
+        tv.add_bottom_bar(self.strip_rev)
+        tv.add_css_class("pic-view")
+        self.tv = tv
+        self.set_content(tv)
+
+        # dropped pictures
+        dt = Gtk.DropTarget.new(Gdk.FileList, Gdk.DragAction.COPY)
+        dt.connect("drop", lambda t, v, x, y: bool(v.get_files()) and (self.open_path(v.get_files()[0].get_path()) or True))
+        self.add_controller(dt)
+        keys = Gtk.EventControllerKey()
+        keys.connect("key-pressed", self.on_key)
+        self.add_controller(keys)
+        sc = Gtk.EventControllerScroll(flags=Gtk.EventControllerScrollFlags.VERTICAL)
+        sc.connect("scroll", lambda c, dx, dy: (c.get_current_event_state() & Gdk.ModifierType.CONTROL_MASK) and (self.step(1 if dy > 0 else -1) or True))
+        self.add_controller(sc)
+        self.actions(app)
+        self.connect("notify::fullscreened", lambda *a: self.on_full())
+
+        if start:
+            self.open_path(start)
+        else:
+            self.show_empty()
+
+    def actions(self, app):
+        def add(name, cb, keys=()):
+            a = Gio.SimpleAction.new(name, None)
+            a.connect("activate", lambda *_: cb())
+            self.add_action(a)
+            if keys:
+                app.set_accels_for_action(f"win.{name}", list(keys))
+
+        add("open", self.open_dialog, ["<Ctrl>o"])
+        add("full", self.toggle_full, ["F11"])
+        add("turn", lambda: self.rotate(1))
+        add("fit", lambda: self.stage.toggle_fit() if self.stage.zoom is not None else None)
+        add("info", self.toggle_info)
+        add("trash", self.trash)
+        add("copy", self.copy, ["<Ctrl>c"])
+        add("folder", self.show_folder)
+        add("wallpaper", self.set_wallpaper)
+        add("close", self.close, ["<Ctrl>w"])
+
+    # ---------------------------------------------------------- the folder
+    def open_path(self, path):
+        if not path:
+            return
+        path = os.path.abspath(path)
+        folder = path if os.path.isdir(path) else os.path.dirname(path)
+        try:
+            names = sorted((n for n in os.listdir(folder) if is_picture(n) and not n.startswith(".")),
+                           key=lambda n: GLib.utf8_collate_key_for_filename(n, -1))
+        except OSError as e:
+            return ui.toast(self.toasts, str(e))
+        self.files = [os.path.join(folder, n) for n in names]
+        self.strip_store.splice(0, self.strip_store.get_n_items(), [os.path.basename(p) for p in self.files])
+        if not self.files:
+            return self.show_empty(f"No pictures in {os.path.basename(folder) or folder}")
+        self.show(self.files.index(path) if path in self.files else 0)
+
+    def show_empty(self, why=None):
+        self.i = -1
+        self.stack.set_visible_child_name("empty")
+        if why:
+            self.empty.set_description(why)
+        self.title.set_title("Pictures")
+        self.title.set_subtitle("")
+        self.zoom_l.set_label("")
+
+    def step(self, d):
+        if self.files:
+            self.show((self.i + d) % len(self.files))
+
+    def show(self, i):
+        self.i = i
+        path = self.files[i]
+        self.stack.set_visible_child_name("pic")
+        self.title.set_title(os.path.basename(path))
+        self.title.set_subtitle(f"{i + 1} of {len(self.files)}")
+        self.set_title(f"{os.path.basename(path)} — Pictures")
+        if self.strip_sel.get_selected() != i:
+            self.strip_sel.set_selected(i)
+        self.strip.scroll_to(i, Gtk.ListScrollFlags.NONE, None)
+        self.gen += 1
+        gen = self.gen
+        if path in self.cache:
+            self.stage.set_texture(self.cache[path])
+            self.update_info()
+        else:
+            self.spinner.set_visible(True)
+            threading.Thread(target=self.load, args=(path, gen), daemon=True).start()
+        # the next one ready before it's asked for
+        if len(self.files) > 1:
+            nxt = self.files[(i + 1) % len(self.files)]
+            if nxt not in self.cache:
+                threading.Thread(target=self.load, args=(nxt, None), daemon=True).start()
+
+    def load(self, path, gen):
+        try:
+            pb = GdkPixbuf.Pixbuf.new_from_file(path)
+            pb = pb.apply_embedded_orientation() or pb
+            err = None
+        except GLib.Error as e:
+            pb, err = None, e.message
+        GLib.idle_add(self.loaded, path, gen, pb, err)
+
+    def loaded(self, path, gen, pb, err):
+        if pb is not None:
+            self.cache[path] = Gdk.Texture.new_for_pixbuf(pb)
+            # a few at a time are kept
+            while len(self.cache) > 6:
+                old = next(iter(self.cache))
+                if old == path:
+                    break
+                self.cache.pop(old)
+        if gen is None or gen != self.gen:
+            return False
+        self.spinner.set_visible(False)
+        if pb is None:
+            self.stage.set_texture(None)
+            ui.toast(self.toasts, f"Can't show {os.path.basename(path)}: {err}")
+        else:
+            self.stage.set_texture(self.cache[path])
+        self.update_info()
+        return False
+
+    # the strip
+    def strip_setup(self, f, li):
+        pic = Gtk.Picture(content_fit=Gtk.ContentFit.COVER, can_shrink=True)
+        pic.set_size_request(72, 72)
+        frame = Gtk.Box(css_classes=["thumb"])
+        frame.append(pic)
+        frame.pic = pic
+        li.set_child(frame)
+
+    def strip_bind(self, f, li):
+        frame = li.get_child()
+        i = li.get_position()
+        if i >= len(self.files):
+            return
+        path = self.files[i]
+        frame.path = path
+        frame.set_tooltip_text(os.path.basename(path))
+        t = self.thumbs.get(path)
+        frame.pic.set_paintable(t)
+        if t is None and path not in self.thumb_wait:
+            self.thumb_wait[path] = True
+            threading.Thread(target=self.make_thumb, args=(path,), daemon=True).start()
+        self.thumb_wait.setdefault("frames", {})[path] = frame
+
+    def make_thumb(self, path):
+        try:
+            pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, 144, 144, True)
+            pb = pb.apply_embedded_orientation() or pb
+        except GLib.Error:
+            pb = None
+        GLib.idle_add(self.thumb_made, path, pb)
+
+    def thumb_made(self, path, pb):
+        if pb is not None:
+            self.thumbs[path] = Gdk.Texture.new_for_pixbuf(pb)
+            fr = self.thumb_wait.get("frames", {}).get(path)
+            if fr is not None and getattr(fr, "path", None) == path:
+                fr.pic.set_paintable(self.thumbs[path])
+        return False
+
+    def on_strip(self, sel, *a):
+        i = sel.get_selected()
+        if i != Gtk.INVALID_LIST_POSITION and i != self.i and i < len(self.files):
+            self.show(i)
+
+    # ---------------------------------------------------------- doing things
+    def current(self):
+        return self.files[self.i] if 0 <= self.i < len(self.files) else None
+
+    def open_dialog(self):
+        d = Gtk.FileDialog(title="Open a picture")
+        flt = Gtk.FileFilter(name="Pictures")
+        flt.add_mime_type("image/*")
+        store = Gio.ListStore(item_type=Gtk.FileFilter)
+        store.append(flt)
+        d.set_filters(store)
+        cur = self.current()
+        d.set_initial_folder(Gio.File.new_for_path(os.path.dirname(cur) if cur else GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_PICTURES) or GLib.get_home_dir()))
+
+        def done(dlg, res):
+            try:
+                self.open_path(dlg.open_finish(res).get_path())
+            except GLib.Error:
+                pass
+
+        d.open(self, None, done)
+
+    def rotate(self, d):
+        if self.stage.tex:
+            self.stage.turn = (self.stage.turn + d) % 4
+            self.stage.zoom = None
+            self.stage.cx = self.stage.cy = 0.5
+            self.stage.queue_draw()
+            self.stage.zoom_changed()
+
+    def toggle_full(self):
+        if self.is_fullscreen():
+            self.unfullscreen()
+        else:
+            self.fullscreen()
+
+    def on_full(self):
+        full = self.is_fullscreen()
+        self.tv.set_reveal_top_bars(not full)
+        self.strip_rev.set_reveal_child(not full)
+
+    def toggle_info(self):
+        self.info_on = not self.info_on
+        self.update_info()
+
+    def update_info(self):
+        p = self.current()
+        self.info.set_visible(self.info_on and p is not None)
+        if not (self.info_on and p):
+            return
+        try:
+            st = os.stat(p)
+        except OSError:
+            return
+        t = self.stage.tex
+        when = GLib.DateTime.new_from_unix_local(int(st.st_mtime)).format("%d %b %Y, %H:%M")
+        lines = [os.path.basename(p), f"{t.get_width()} × {t.get_height()} pixels" if t else "",
+                 GLib.format_size(st.st_size), when, os.path.dirname(p).replace(GLib.get_home_dir(), "~", 1)]
+        self.info.set_label("\n".join(x for x in lines if x))
+
+    def trash(self):
+        p = self.current()
+        if not p:
+            return
+        try:
+            Gio.File.new_for_path(p).trash(None)
+        except GLib.Error as e:
+            return ui.toast(self.toasts, e.message)
+        ui.toast(self.toasts, f"“{os.path.basename(p)}” moved to Trash")
+        i = self.i
+        self.files.pop(i)
+        self.cache.pop(p, None)
+        self.strip_store.remove(i)
+        if not self.files:
+            return self.show_empty("That was the last picture here")
+        self.show(min(i, len(self.files) - 1))
+
+    def copy(self):
+        t = self.stage.tex
+        if t:
+            self.get_clipboard().set(t)
+            ui.toast(self.toasts, "Picture copied")
+
+    def show_folder(self):
+        p = self.current()
+        if p:
+            Gtk.FileLauncher.new(Gio.File.new_for_path(p)).open_containing_folder(self, None, None)
+
+    def set_wallpaper(self):
+        p = self.current()
+        if not p:
+            return
+        # Glyde's own wallpaper: a picture is copied into Glyde's wallpaper folder, then chosen
+        try:
+            import shutil
+            import subprocess
+            d = os.path.join(GLib.get_user_data_dir(), "glyde", "wallpapers")
+            os.makedirs(d, exist_ok=True)
+            dest = os.path.join(d, os.path.basename(p))
+            shutil.copy2(p, dest)
+            r = subprocess.run(["glyde", "msg", "wallpaper", dest], capture_output=True, text=True, timeout=5)
+            ok = r.returncode == 0 and not r.stdout.startswith("error")
+        except (OSError, subprocess.SubprocessError):
+            ok = False
+        ui.toast(self.toasts, "Wallpaper set" if ok else "Copied to Glyde's wallpapers: choose it in Settings › Wallpaper")
+
+    def on_key(self, c, keyval, code, state):
+        ctrl = state & Gdk.ModifierType.CONTROL_MASK
+        shift = state & Gdk.ModifierType.SHIFT_MASK
+        k = Gdk.keyval_to_lower(keyval)
+        if k in (Gdk.KEY_Right, Gdk.KEY_Page_Down, Gdk.KEY_space) and not ctrl:
+            self.step(1)
+        elif k in (Gdk.KEY_Left, Gdk.KEY_Page_Up, Gdk.KEY_BackSpace) and not ctrl:
+            self.step(-1)
+        elif k == Gdk.KEY_Home:
+            self.files and self.show(0)
+        elif k == Gdk.KEY_End:
+            self.files and self.show(len(self.files) - 1)
+        elif k in (Gdk.KEY_plus, Gdk.KEY_equal, Gdk.KEY_KP_Add):
+            self.stage.set_zoom(self.stage.scale() / 0.8)
+        elif k in (Gdk.KEY_minus, Gdk.KEY_KP_Subtract):
+            self.stage.set_zoom(self.stage.scale() * 0.8)
+        elif k == Gdk.KEY_0 and not ctrl:
+            self.stage.zoom = None
+            self.stage.cx = self.stage.cy = 0.5
+            self.stage.queue_draw()
+            self.stage.zoom_changed()
+        elif k == Gdk.KEY_1 and not ctrl:
+            self.stage.set_zoom(1.0)
+        elif k == Gdk.KEY_r and not ctrl:
+            self.rotate(-1 if shift else 1)
+        elif k == Gdk.KEY_f and not ctrl:
+            self.toggle_full()
+        elif k == Gdk.KEY_Escape and self.is_fullscreen():
+            self.unfullscreen()
+        elif k == Gdk.KEY_Delete:
+            self.trash()
+        elif k == Gdk.KEY_i and not ctrl:
+            self.toggle_info()
+        else:
+            return False
+        return True
+
+
+CSS = """
+.pic-view { background: radial-gradient(ellipse at 50% 120%, alpha(@A@, 0.10), transparent 60%), #08080a; }
+.strip-scroll { background: #0d0d10; border-top: 1px solid #1c1c22; }
+listview.strip { background: transparent; padding: 6px 8px; }
+listview.strip > row { padding: 2px; margin: 0 2px; border-radius: 8px; background: transparent; }
+listview.strip > row:selected { background: transparent; }
+listview.strip > row .thumb { border-radius: 6px; opacity: 0.55; }
+listview.strip > row:hover .thumb { opacity: 0.85; }
+listview.strip > row:selected .thumb { opacity: 1; box-shadow: 0 0 0 2px @A@, 0 0 12px alpha(@A@, 0.5); }
+listview.strip picture { border-radius: 6px; }
+.pic-info { margin: 16px; padding: 12px 16px; border-radius: 12px; background: alpha(#0f0f12, 0.86);
+  border: 1px solid #23232a; font-size: 9pt; color: #cfc9c3; }
+button.nav { margin: 16px; opacity: 0.0; transition: opacity 150ms; }
+overlay:hover button.nav { opacity: 0.8; }
+"""
+
+
+class App(Adw.Application):
+    def __init__(self):
+        super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_OPEN | Gio.ApplicationFlags.NON_UNIQUE)
+
+    def do_startup(self):
+        Adw.Application.do_startup(self)
+        ui.start(self, CSS)
+
+    def do_activate(self):
+        Window(self).present()
+
+    def do_open(self, files, n, hint):
+        Window(self, files[0].get_path()).present()
+
+
+if __name__ == "__main__":
+    sys.exit(App().run(sys.argv))

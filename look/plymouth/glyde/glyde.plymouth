@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=Glyde
+Description=Glyde: the wordmark, and the accent's light running along the road line
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/glyde
+ScriptFile=/usr/share/plymouth/themes/glyde/glyde.script

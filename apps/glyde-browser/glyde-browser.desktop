@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Glyde Browser
+GenericName=Web Browser
+Comment=Browse the web, private by default
+Exec=glyde-browser %U
+Icon=os.glyde.Browser
+Terminal=false
+Categories=Network;WebBrowser;GTK;
+MimeType=text/html;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;
+Keywords=web;internet;browser;www;
+StartupWMClass=os.glyde.Browser
