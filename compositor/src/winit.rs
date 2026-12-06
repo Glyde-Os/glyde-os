@@ -19,6 +19,10 @@ pub fn init_winit(
     state: &mut Desk,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let (mut backend, winit) = winit::init::<GlesRenderer>()?;
+    // GLYDE_FULLSCREEN=1: the window asks for the whole screen (recording Glyde at the screen's size)
+    if std::env::var_os("GLYDE_FULLSCREEN").is_some() {
+        backend.window().set_fullscreen(Some(smithay::reexports::winit::window::Fullscreen::Borderless(None)));
+    }
 
     // GPU buffers: announce the formats the renderer can import, and which GPU it is
     let formats = backend.renderer().dmabuf_formats();
