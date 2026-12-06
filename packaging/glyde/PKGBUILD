@@ -41,7 +41,9 @@ _src() { cd "$startdir/../.." && pwd; }
 
 pkgver() {
     cd "$(_src)"
-    printf "0.1.r%s.%s" "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+    # (the public history began again on 2026-12-06, after r97: counting from 100 keeps every update
+    # newer than what was installed before, so pacman takes it)
+    printf "0.1.r%s.%s" "$(($(git rev-list --count HEAD) + 100))" "$(git rev-parse --short HEAD)"
 }
 
 build() {
