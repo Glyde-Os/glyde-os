@@ -55,17 +55,19 @@ pub fn init_winit(
     output.set_preferred(mode);
     state.space.map_output(&output, (0, 0));
 
-    state.damage_tracker = Some(OutputDamageTracker::from_output(&output));
+    // frames are built in pixels (scale.rs): the tracker draws them as they are
+    state.damage_tracker = Some(OutputDamageTracker::new(size, 1.0, Transform::Flipped180));
     state.output = Some(output);
     state.backend = Some(crate::render::Backend::Winit(backend));
-    state.relayout((size.w, size.h).into());
+    state.set_screen(size);
 
     event_loop.handle().insert_source(winit, move |event, _, state| match event {
         WinitEvent::Resized { size, .. } => {
             if let Some(output) = &state.output {
                 output.change_current_state(Some(Mode { size, refresh: 60_000 }), None, None, None);
             }
-            state.relayout((size.w, size.h).into());
+            state.damage_tracker = Some(OutputDamageTracker::new(size, 1.0, Transform::Flipped180));
+            state.set_screen(size);
         }
         WinitEvent::Input(event) => state.process_input_event(event),
         WinitEvent::Redraw => {

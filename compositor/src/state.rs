@@ -83,6 +83,11 @@ pub struct Desk {
     pub came_from: Option<Window>,
     pub current: usize,
     pub layout: Layout,
+    /// the leading screen in pixels, its width and height in mm (0: not known), and the scale
+    /// everything is drawn at (scale.rs); `layout` is in logical units, pixels / scale
+    pub pixels: smithay::utils::Size<i32, smithay::utils::Physical>,
+    pub screen_mm: (i32, i32),
+    pub scale: f64,
     pub chrome: Chrome,
     /// Super in a real session; Alt when nested, because the host desktop keeps Super.
     pub mod_super: bool,
@@ -243,6 +248,9 @@ impl Desk {
             gears: Vec::new(),
             current: 0,
             layout: Layout::new((1280, 800).into(), false),
+            pixels: (1280, 800).into(),
+            screen_mm: (0, 0),
+            scale: 1.0,
             chrome: Chrome::default(),
             mod_super,
             launcher: None,

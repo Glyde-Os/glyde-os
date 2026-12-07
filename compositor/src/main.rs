@@ -35,6 +35,7 @@ mod power;
 mod radio;
 mod render;
 mod road;
+mod scale;
 mod screencopy;
 mod settings;
 mod shapes;

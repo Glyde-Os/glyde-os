@@ -54,13 +54,14 @@ impl Dispatch<ZwlrScreencopyManagerV1, ()> for Desk {
         _: &DisplayHandle,
         data_init: &mut DataInit<'_, Self>,
     ) {
-        let screen = Rectangle::from_size(state.layout.size);
+        // the picture is in pixels; a region is asked for in logical units
+        let screen = Rectangle::from_size((state.pixels.w, state.pixels.h).into());
         let (frame, cursor, region) = match request {
             zwlr_screencopy_manager_v1::Request::CaptureOutput { frame, overlay_cursor, .. } => {
                 (frame, overlay_cursor != 0, screen)
             }
             zwlr_screencopy_manager_v1::Request::CaptureOutputRegion { frame, overlay_cursor, x, y, width, height, .. } => {
-                let r = Rectangle::new((x, y).into(), (width, height).into());
+                let r = state.px().rect(Rectangle::new((x, y).into(), (width, height).into()));
                 (frame, overlay_cursor != 0, r.intersection(screen).unwrap_or_default())
             }
             _ => return,
@@ -125,7 +126,7 @@ impl Desk {
                 elements.insert(0, c);
             }
         }
-        let size = self.layout.size;
+        let size = (self.pixels.w, self.pixels.h).into();
         let backend = self.backend.as_mut().ok_or("no renderer")?;
         let rgba = crate::shot::capture(backend.renderer(), &elements, size, region).map_err(|e| e.to_string())?;
         let (w, h) = (region.size.w as usize, region.size.h as usize);

@@ -68,6 +68,8 @@ pub enum Control {
     /// lock the screen after this many quiet minutes (0: never)
     LockAfter(u32),
     Screens(&'static str),
+    /// how large everything is drawn (scale.rs CHOICES)
+    Scale(&'static str),
     /// AXEL answers aloud: asked, always, off
     AxelVoice(&'static str),
     Ignition,
@@ -139,6 +141,9 @@ pub struct Ctx<'a> {
     pub binds: &'a [(char, String)],
     pub dress: bool,
     pub screens: &'a str,
+    pub scale: &'a str,
+    /// the scale "auto" gives on this screen
+    pub auto_scale: f64,
     pub axel_voice: &'a str,
     pub daily: bool,
     pub updates: &'a crate::update::Updates,
@@ -279,6 +284,9 @@ impl Settings {
                 for (i, s) in ["mirror", "other", "this"].into_iter().enumerate() {
                     out.push((Control::Screens(s), Rect::new((ct.loc.x + i as i32 * 156, y0 + 250).into(), (144, 34).into())));
                 }
+                for (i, s) in crate::scale::CHOICES.into_iter().enumerate() {
+                    out.push((Control::Scale(s), Rect::new((ct.loc.x + i as i32 * 112, y0 + 350).into(), (100, 34).into())));
+                }
             }
             KEYS => {
                 for (i, m) in ["auto", "alt", "super"].into_iter().enumerate() {
@@ -312,7 +320,7 @@ impl Settings {
             SOUND => ("Sound", "The wheel over VOL on the dash, and the volume keys, do the same."),
             NETWORK => ("Network", "Wi-Fi and Bluetooth; Super + N and Super + Shift + N open their lists too."),
             AXEL => ("AXEL", "What AXEL thinks with: your own subscription, or an AI on this computer. You can change it any time."),
-            DISPLAY => ("Display", "Brightness of the built-in screen, when it locks itself, and other screens."),
+            DISPLAY => ("Display", "Brightness, how large everything is, when the screen locks itself, and other screens."),
             KEYS => ("Keys", "Every shortcut is the shortcut key plus one more."),
             UPDATE => ("Update", "Your system's packages. Nothing is installed until you say so."),
             _ => ("About", "Glyde Desktop: the cockpit of Glyde OS."),
@@ -433,6 +441,13 @@ impl Settings {
                         "this" => "Only this one",
                         _ => "The same on both",
                     };
+                    f.label(s, r.loc.x + r.size.w / 2, r.loc.y + r.size.h / 2, 13.0, if on { c::T_TEXT } else { c::T_DIM }, Face::Ui, Align::Center);
+                    f.push(Draw::Round(*r, 8, if on { c::sel_bg() } else { c::GLASS2 }));
+                    ring(f, *r, 8, on, focus);
+                }
+                Control::Scale(v) => {
+                    let on = cx.scale == *v || (crate::scale::parse(cx.scale) == crate::scale::parse(v) && *v != "auto");
+                    let s = crate::scale::label(v);
                     f.label(s, r.loc.x + r.size.w / 2, r.loc.y + r.size.h / 2, 13.0, if on { c::T_TEXT } else { c::T_DIM }, Face::Ui, Align::Center);
                     f.push(Draw::Round(*r, 8, if on { c::sel_bg() } else { c::GLASS2 }));
                     ring(f, *r, 8, on, focus);
@@ -583,6 +598,9 @@ impl Settings {
                 }
                 f.label("LOCK THE SCREEN AFTER", ct.loc.x, y0 + 114, 9.0, c::T_FAINT, Face::Brand, Align::Left);
                 f.label("WITH ANOTHER SCREEN PLUGGED IN", ct.loc.x, y0 + 234, 9.0, c::T_FAINT, Face::Brand, Align::Left);
+                f.label("SIZE OF EVERYTHING: TEXT, BAR AND APPS", ct.loc.x, y0 + 334, 9.0, c::T_FAINT, Face::Brand, Align::Left);
+                let auto = crate::scale::label(&cx.auto_scale.to_string());
+                f.label(format!("Automatic is {auto} on this screen. Larger suits sharp, dense screens."), ct.loc.x, y0 + 410, 12.0, c::T_DIM, Face::Ui, Align::Left);
                 let key = if cx.mod_super { "Super + L" } else { "Alt + L" };
                 f.label(format!("{key} locks it now. Not while a video plays."), ct.loc.x, y0 + 190, 12.0, c::T_DIM, Face::Ui, Align::Left);
             }
@@ -758,6 +776,8 @@ impl Desk {
             binds: &self.config.binds,
             dress: self.config.dress,
             screens: &self.config.screens,
+            scale: &self.config.scale,
+            auto_scale: crate::scale::auto(self.pixels, self.screen_mm),
             axel_voice: &self.config.axel_voice,
             daily: self.config.updates,
             updates: &self.updates,
@@ -874,6 +894,7 @@ impl Desk {
                 self.config.save();
             }
             Control::Screens(s) => self.set_screens(s),
+            Control::Scale(s) => self.set_scale(s),
             Control::AxelVoice(s) => {
                 self.config.axel_voice = s.into();
                 self.config.save();
@@ -981,6 +1002,7 @@ impl Desk {
                         Control::Accent(a) => *a == cx.1,
                         Control::Mod(m) => *m == cx.2,
                         Control::Screens(s) => *s == self.config.screens,
+                        Control::Scale(s) => *s == self.config.scale,
                         Control::AxelVoice(s) => *s == self.config.axel_voice,
                         Control::LockAfter(m) => *m == self.config.lock_after,
                         _ => false,

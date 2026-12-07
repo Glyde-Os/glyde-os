@@ -41,6 +41,8 @@ pub struct Config {
     pub weather: String,
     /// with another screen plugged in: "mirror" (both the same), "other" or "this" (the laptop)
     pub screens: String,
+    /// how large everything is drawn: "auto" (from the screen's size), or 1, 1.25, 1.5, 1.75, 2, 2.5, 3
+    pub scale: String,
     /// other programs wear Glyde's colours (dress.rs)
     pub dress: bool,
     /// look for system updates once a day
@@ -57,7 +59,7 @@ pub struct Config {
 
 impl Default for Config {
     fn default() -> Self {
-        Self { wallpaper: Wall::Live("drive".into()), accent: "red".into(), mod_key: "auto".into(), keyboard: String::new(), lock_after: 10, lock: "auto".into(), screen_off: 15, ignition: true, dashboard: false, dash_top: false, dash_clear: false, axel_voice: "always".into(), dnd: false, music: true, weather: String::new(), screens: "mirror".into(), dress: true, updates: true, binds: crate::binds::defaults(), calendar: String::new(), resume: true, brain: String::new() }
+        Self { wallpaper: Wall::Live("drive".into()), accent: "red".into(), mod_key: "auto".into(), keyboard: String::new(), lock_after: 10, lock: "auto".into(), screen_off: 15, ignition: true, dashboard: false, dash_top: false, dash_clear: false, axel_voice: "always".into(), dnd: false, music: true, weather: String::new(), screens: "mirror".into(), scale: "auto".into(), dress: true, updates: true, binds: crate::binds::defaults(), calendar: String::new(), resume: true, brain: String::new() }
     }
 }
 
@@ -105,6 +107,7 @@ impl Config {
                 // (one line for each; "none" when the user wants none)
                 "bind" => binds.get_or_insert_with(Vec::new).extend(crate::binds::parse(v)),
                 "screens" => c.screens = v.into(),
+                "scale" => c.scale = if crate::scale::parse(v).is_some() { v.to_string() } else { "auto".into() },
                 "dress" => c.dress = v != "off",
                 "updates" => c.updates = v != "off",
                 "weather" => c.weather = v.into(),
@@ -136,8 +139,8 @@ impl Config {
         };
         let on = |b| if b { "on" } else { "off" };
         let text = text + &format!(
-            "# other programs wear Glyde's colours, and system updates are looked for once a day\ndress = {}\nupdates = {}\n# with another screen plugged in: mirror, other, this\nscreens = {}\n# the dash: along the bottom or the top, and see-through (on, off; or double-click it)\ndash = {}\ndash_clear = {}\n# AXEL answers aloud: asked (when you ask him aloud, Mod+A), always, off\naxel_voice = {}\n# do not disturb: messages wait in Mod+M without showing (on, off)\ndnd = {}\n# a calendar shown as signs on the road: an .ics address (your calendar's secret iCal link) or file\ncalendar = {}\n# at login the apps of the last drive come back, in their seats (on, off)\nresume = {}\n# AXEL's brain: claude, gemini, codex (ChatGPT), local, off (Settings > AXEL sets it up)\nbrain = {}\n",
-            on(self.dress), on(self.updates), self.screens, if self.dash_top { "top" } else { "bottom" }, on(self.dash_clear), self.axel_voice, on(self.dnd), self.calendar, on(self.resume), self.brain
+            "# other programs wear Glyde's colours, and system updates are looked for once a day\ndress = {}\nupdates = {}\n# with another screen plugged in: mirror, other, this\nscreens = {}\n# how large everything is drawn: auto (from the screen's size), 1, 1.25, 1.5, 1.75, 2, 2.5, 3\nscale = {}\n# the dash: along the bottom or the top, and see-through (on, off; or double-click it)\ndash = {}\ndash_clear = {}\n# AXEL answers aloud: asked (when you ask him aloud, Mod+A), always, off\naxel_voice = {}\n# do not disturb: messages wait in Mod+M without showing (on, off)\ndnd = {}\n# a calendar shown as signs on the road: an .ics address (your calendar's secret iCal link) or file\ncalendar = {}\n# at login the apps of the last drive come back, in their seats (on, off)\nresume = {}\n# AXEL's brain: claude, gemini, codex (ChatGPT), local, off (Settings > AXEL sets it up)\nbrain = {}\n",
+            on(self.dress), on(self.updates), self.screens, self.scale, if self.dash_top { "top" } else { "bottom" }, on(self.dash_clear), self.axel_voice, on(self.dnd), self.calendar, on(self.resume), self.brain
         );
         let text = text + "# your own keys, with Super\n" + &binds;
         let p = path();

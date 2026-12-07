@@ -248,7 +248,7 @@ impl Desk {
         self.wallpaper.texture = None;
         self.wallpaper.pending = None;
         if let Wall::Image(p) = &self.config.wallpaper {
-            let (p, size, tx) = (p.clone(), (self.layout.size.w, self.layout.size.h), self.wallpaper.tx.clone());
+            let (p, size, tx) = (p.clone(), (self.pixels.w, self.pixels.h), self.wallpaper.tx.clone());
             std::thread::spawn(move || {
                 if let Some((px, sz)) = decode(&p, size) {
                     let _ = tx.send((false, (px, sz, p)));

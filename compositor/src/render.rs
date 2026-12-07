@@ -74,6 +74,24 @@ fn texture(renderer: &mut GlesRenderer, buf: &MemoryRenderBuffer, x: i32, y: i32
     }
 }
 
+/// An app's own picture at `at` (pixels), `s` times its logical size: apps lay out in logical
+/// units and draw their buffers at the scale they were told, so this is sharp.
+fn scaled_window(
+    renderer: &mut GlesRenderer,
+    window: &smithay::desktop::Window,
+    at: Point<i32, smithay::utils::Physical>,
+    s: f64,
+    alpha: f32,
+    out: &mut Vec<CockpitElement>,
+) {
+    let full: Vec<WaylandSurfaceRenderElement<GlesRenderer>> = window.render_elements(renderer, at, Scale::from(1.0), alpha);
+    if (s - 1.0).abs() < 1e-6 {
+        out.extend(full.into_iter().map(CockpitElement::Surface));
+    } else {
+        out.extend(full.into_iter().map(|e| CockpitElement::Thumb(RescaleRenderElement::from_element(e, at, s))));
+    }
+}
+
 /// Top-left corners of the four r×r corner pieces of `rect`, in shapes::CORNERS order.
 fn corner_spots(rect: Rect, r: i32) -> [(i32, i32); 4] {
     let (x, y, w, h) = (rect.loc.x, rect.loc.y, rect.size.w, rect.size.h);
@@ -202,6 +220,9 @@ impl Desk {
             .chain([self.current].into_iter().chain(self.passenger).filter(|&g| g != focused))
             .collect();
 
+        // the picture is laid out in logical units; from here on it is pixels (scale.rs)
+        let px = self.px();
+        let height = px.n(self.layout.size.h);
         let backend = self.backend.as_mut()?;
         let renderer = backend.renderer();
         let mut out: Vec<CockpitElement> = Vec::with_capacity(list.len() + 16);
@@ -211,8 +232,9 @@ impl Desk {
 
         for (draw, a) in list {
             match draw {
-                Draw::Solid(rect, color) => solid(&mut self.solids, &mut used, rect, color, a, &mut out),
+                Draw::Solid(rect, color) => solid(&mut self.solids, &mut used, px.rect(rect), color, a, &mut out),
                 Draw::Round(rect, r, color) => {
+                    let (rect, r) = (px.rect(rect), px.n(r));
                     let r = r.min(rect.size.w / 2).min(rect.size.h / 2);
                     if r <= 0 {
                         solid(&mut self.solids, &mut used, rect, color, a, &mut out);
@@ -229,6 +251,7 @@ impl Desk {
                     solid(pool, &mut used, Rect::new((x + r, y + h - r).into(), (w - 2 * r, r).into()), color, a, &mut out);
                 }
                 Draw::Caps(rect, r, color) => {
+                    let (rect, r) = (px.rect(rect), px.n(r));
                     let r = r.min(rect.size.w / 2).min(rect.size.h / 2);
                     if r <= 0 {
                         continue;
@@ -239,12 +262,13 @@ impl Desk {
                     }
                 }
                 Draw::Text(label) => {
-                    if let Some((buf, _)) = self.text.get(&label.text, label.px, label.rgb, label.face) {
-                        texture(renderer, buf, label.at.x, label.at.y, a, &mut out);
+                    // drawn at the pixel size it shows at: sharp at any scale
+                    if let Some((buf, _)) = self.text.get(&label.text, px.f(label.px as f64) as f32, label.rgb, label.face) {
+                        texture(renderer, buf, px.n(label.at.x), px.n(label.at.y), a, &mut out);
                     }
                 }
-                Draw::Road(r, kind) => match &self.drive.program {
-                    Some(program) => {
+                Draw::Road(r, kind) => match (&self.drive.program, px.rect(r)) {
+                    (Some(program), r) => {
                         let pool = &mut self.drive.elements;
                         // (opaque regions are counted from the element's own corner)
                         let opaque = || Some(vec![Rect::from_size(r.size)]);
@@ -264,7 +288,7 @@ impl Desk {
                         roads += 1;
                     }
                     // no shaders here: the simple picture
-                    None => {
+                    (None, r) => {
                         for (d, a) in crate::wallpaper::live("horizon", r, t, cockpit::red()) {
                             if let Draw::Solid(rect, color) = d {
                                 solid(&mut self.solids, &mut used, rect, color, a, &mut out);
@@ -274,7 +298,7 @@ impl Desk {
                 },
                 Draw::Cabin(r) => {
                     let Some(program) = self.drive.cabin.clone() else { continue };
-                    let height = self.layout.size.h;
+                    let r = px.rect(r);
                     let solid = || Some(crate::road::cabin_solid(r, height));
                     let drive = &mut self.drive;
                     let u = || drive.scene.cabin_uniforms(accent, height, dash_lit);
@@ -297,6 +321,7 @@ impl Desk {
                     if geo.size.w <= 0 || geo.size.h <= 0 {
                         continue;
                     }
+                    let card = px.rect(card);
                     let s = (card.size.w as f64 / geo.size.w as f64).min(card.size.h as f64 / geo.size.h as f64);
                     let fitted = geo.size.to_f64().upscale(s);
                     let x = card.loc.x as f64 + (card.size.w as f64 - fitted.w) / 2.0;
@@ -314,24 +339,26 @@ impl Desk {
                 Draw::Apps => {
                     for window in seated.iter().filter_map(|&g| self.gears.get(g)) {
                         let Some(loc) = self.space.element_location(window) else { continue };
-                        let mut at = (loc - window.geometry().loc).to_physical(1);
+                        let loc = loc - window.geometry().loc;
+                        let mut at = Point::from((px.n(loc.x), px.n(loc.y)));
                         // just opened: up from a little below, out of nothing
                         let k = match self.arrivals.iter().find(|(w, _, _)| w == window) {
                             Some((_, _, Some(t))) => glide(t.elapsed()),
                             Some((_, _, None)) => 0.0,
                             None => 1.0,
                         };
-                        at.y += ((1.0 - k) * GLIDE_FROM).round() as i32;
-                        out.extend(window.render_elements::<CockpitElement>(renderer, at, Scale::from(1.0), a * k));
+                        at.y += px.f(((1.0 - k) * GLIDE_FROM) as f64).round() as i32;
+                        scaled_window(renderer, window, at, px.0, a * k, &mut out);
                     }
                 }
                 Draw::Dialog(i) => {
                     let Some(window) = self.dialogs.get(i) else { continue };
                     let Some(loc) = self.space.element_location(window) else { continue };
-                    let at = (loc - window.geometry().loc).to_physical(1);
-                    out.extend(window.render_elements::<CockpitElement>(renderer, at, Scale::from(1.0), a));
+                    let loc = loc - window.geometry().loc;
+                    scaled_window(renderer, window, Point::from((px.n(loc.x), px.n(loc.y))), px.0, a, &mut out);
                 }
                 Draw::Wall(r) => {
+                    let r = px.rect(r);
                     if let Some(buf) = &self.wallpaper.texture {
                         let e = TextureRenderElement::from_texture_buffer(
                             Point::from((r.loc.x as f64, r.loc.y as f64)),
@@ -345,20 +372,22 @@ impl Desk {
                     }
                 }
                 Draw::Icon(app, r) => {
-                    // (its own size: the texture is twice that, at scale 2)
+                    // (the texture is twice the icon's logical size: sharp up to scale 2)
                     let Some(buf) = self.icons.get(&app) else { continue };
+                    let r = px.rect(r);
                     let e = TextureRenderElement::from_texture_buffer(
                         Point::from((r.loc.x as f64, r.loc.y as f64)),
                         buf,
                         (a < 1.0).then_some(a),
                         None,
-                        None,
+                        Some(r.size),
                         Kind::Unspecified,
                     );
                     out.push(CockpitElement::Wall(e));
                 }
                 Draw::Pic(path, r) => {
                     let Some(buf) = self.settings.as_ref().and_then(|s| s.thumbs.get(&path)) else { continue };
+                    let r = px.rect(r);
                     let e = TextureRenderElement::from_texture_buffer(
                         Point::from((r.loc.x as f64, r.loc.y as f64)),
                         buf,
@@ -371,8 +400,8 @@ impl Desk {
                 }
                 Draw::Ghost(g, seat) => {
                     let Some(window) = self.gears.get(g) else { continue };
-                    let at = (seat.loc - window.geometry().loc).to_physical(1);
-                    out.extend(window.render_elements::<CockpitElement>(renderer, at, Scale::from(1.0), a));
+                    let loc = seat.loc - window.geometry().loc;
+                    scaled_window(renderer, window, Point::from((px.n(loc.x), px.n(loc.y))), px.0, a, &mut out);
                 }
             }
         }
@@ -433,24 +462,30 @@ impl Desk {
     fn locked_elements(&mut self) -> Option<Vec<CockpitElement>> {
         let surface = self.lock.live_surface().cloned();
         let size = self.layout.size;
+        let scale = self.px();
         let backend = self.backend.as_mut()?;
         let renderer = backend.renderer();
         if let Some(s) = surface {
-            return Some(smithay::backend::renderer::element::surface::render_elements_from_surface_tree(
-                renderer,
-                &s,
-                (0, 0),
-                1.0,
-                1.0,
-                smithay::backend::renderer::element::Kind::Unspecified,
-            ));
+            let full: Vec<WaylandSurfaceRenderElement<GlesRenderer>> =
+                smithay::backend::renderer::element::surface::render_elements_from_surface_tree(
+                    renderer,
+                    &s,
+                    (0, 0),
+                    1.0,
+                    1.0,
+                    smithay::backend::renderer::element::Kind::Unspecified,
+                );
+            return Some(
+                full.into_iter().map(|e| CockpitElement::Thumb(RescaleRenderElement::from_element(e, (0, 0).into(), scale.0))).collect(),
+            );
         }
         let mut out = Vec::new();
         let key = if self.mod_super { "SUPER + L" } else { "ALT + L" };
         for (i, (s, px, rgb)) in [("LOCKED", 14.0, cockpit::t_red()), (key, 11.0, cockpit::T_DIM)].into_iter().enumerate() {
             let w = self.text.width(s, px, crate::text::Face::Brand);
-            if let Some((buf, _)) = self.text.get(s, px, rgb, crate::text::Face::Brand) {
-                texture(renderer, buf, size.w / 2 - w / 2, size.h / 2 - 20 + i as i32 * 30, 1.0, &mut out);
+            if let Some((buf, _)) = self.text.get(s, scale.f(px as f64) as f32, rgb, crate::text::Face::Brand) {
+                let (x, y) = (size.w / 2 - w / 2, size.h / 2 - 20 + i as i32 * 30);
+                texture(renderer, buf, scale.n(x), scale.n(y), 1.0, &mut out);
             }
         }
         Some(out)
@@ -482,7 +517,8 @@ impl Desk {
     pub fn shot(&mut self, path: &str) -> Result<(), String> {
         let elements = self.build_elements().ok_or("no renderer")?;
         let backend = self.backend.as_mut().ok_or("no renderer")?;
-        crate::shot::take(backend.renderer(), &elements, self.layout.size, path);
+        let size = (self.pixels.w, self.pixels.h).into();
+        crate::shot::take(backend.renderer(), &elements, size, path);
         // the shot counts as a frame: lets apps draw on while the window is hidden
         self.send_frames();
         Ok(())
@@ -492,8 +528,8 @@ impl Desk {
     pub fn shot_mirror(&mut self, path: &str, w: i32, h: i32) -> Result<(), String> {
         let elements = self.build_elements().ok_or("no renderer")?;
         let backend = self.backend.as_mut().ok_or("no renderer")?;
-        let size = self.layout.size;
-        let same = crate::udev::mirrored(&elements, (size.w, size.h).into(), (w, h).into());
+        let size = self.pixels;
+        let same = crate::udev::mirrored(&elements, size, (w, h).into());
         crate::shot::take(backend.renderer(), &same, (w, h).into(), path);
         Ok(())
     }
@@ -592,11 +628,12 @@ impl Desk {
 
     /// Our own arrow (the real session has no host to draw one).
     pub fn cursor_element(&mut self) -> Option<CockpitElement> {
-        let pos = self.seat.get_pointer()?.current_location().to_i32_round::<i32>();
+        let pos = self.seat.get_pointer()?.current_location();
+        let px = self.px();
         let backend = self.backend.as_mut()?;
-        let buf = self.shapes.cursor();
+        let buf = self.shapes.cursor(px.0);
         let mut out = Vec::new();
-        texture(backend.renderer(), buf, pos.x, pos.y, 1.0, &mut out);
+        texture(backend.renderer(), buf, px.f(pos.x).round() as i32, px.f(pos.y).round() as i32, 1.0, &mut out);
         out.pop()
     }
 }

@@ -15,7 +15,7 @@ pub const CORNERS: [(bool, bool); 4] = [(false, false), (true, false), (false, t
 #[derive(Default)]
 pub struct Shapes {
     cache: HashMap<(i32, usize, [u8; 4], bool), MemoryRenderBuffer>,
-    cursor: Option<MemoryRenderBuffer>,
+    cursor: Option<(u32, MemoryRenderBuffer)>,
     sprites: HashMap<(bool, [u8; 3]), MemoryRenderBuffer>,
     palms: HashMap<(u8, [u8; 3]), MemoryRenderBuffer>,
 }
@@ -42,10 +42,17 @@ fn inside(p: (f32, f32), poly: &[(f32, f32)]) -> bool {
 }
 
 impl Shapes {
-    pub fn cursor(&mut self) -> &MemoryRenderBuffer {
-        self.cursor.get_or_insert_with(|| {
-            let (w, h) = (16i32, 23i32);
-            let grow: Vec<(f32, f32)> = ARROW.iter().map(|(x, y)| (x * 1.12 + 0.4, y * 1.08 + 0.4)).collect();
+    /// The pointer, drawn at `scale` times its size.
+    pub fn cursor(&mut self, scale: f64) -> &MemoryRenderBuffer {
+        let k = scale.clamp(1.0, 3.0) as f32;
+        let key = (k * 4.0).round() as u32;
+        if self.cursor.as_ref().is_some_and(|(at, _)| *at != key) {
+            self.cursor = None;
+        }
+        &self.cursor.get_or_insert_with(|| {
+            let (w, h) = ((16.0 * k).ceil() as i32, (23.0 * k).ceil() as i32);
+            let arrow: Vec<(f32, f32)> = ARROW.iter().map(|(x, y)| (x * k, y * k)).collect();
+            let grow: Vec<(f32, f32)> = ARROW.iter().map(|(x, y)| ((x * 1.12 + 0.4) * k, (y * 1.08 + 0.4) * k)).collect();
             let mut data = vec![0u8; (w * h * 4) as usize];
             for y in 0..h {
                 for x in 0..w {
@@ -53,8 +60,8 @@ impl Shapes {
                     let (mut fill, mut edge) = (0.0f32, 0.0f32);
                     for sy in 0..4 {
                         for sx in 0..4 {
-                            let p = (x as f32 + (sx as f32 + 0.5) / 4.0 - 1.0, y as f32 + (sy as f32 + 0.5) / 4.0 - 1.0);
-                            if inside(p, &ARROW) {
+                            let p = (x as f32 + (sx as f32 + 0.5) / 4.0 - k, y as f32 + (sy as f32 + 0.5) / 4.0 - k);
+                            if inside(p, &arrow) {
                                 fill += 1.0 / 16.0;
                             } else if inside(p, &grow) {
                                 edge += 1.0 / 16.0;
@@ -71,8 +78,9 @@ impl Shapes {
                     data[i + 3] = (a * 255.0) as u8;
                 }
             }
-            MemoryRenderBuffer::from_slice(&data, Fourcc::Argb8888, (w, h), 1, Transform::Normal, None)
+            (key, MemoryRenderBuffer::from_slice(&data, Fourcc::Argb8888, (w, h), 1, Transform::Normal, None))
         })
+        .1
     }
 
     /// Light: a soft disc that adds to what is behind it (colour without cover). And its side.

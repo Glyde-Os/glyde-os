@@ -144,6 +144,7 @@ impl XdgShellHandler for Desk {
     }
 
     fn new_toplevel(&mut self, surface: ToplevelSurface) {
+        self.tell_scale(surface.wl_surface());
         self.newcomers.push(Window::new_wayland_window(surface));
     }
 
@@ -152,6 +153,7 @@ impl XdgShellHandler for Desk {
     }
 
     fn new_popup(&mut self, surface: PopupSurface, _positioner: PositionerState) {
+        self.tell_scale(surface.wl_surface());
         self.unconstrain_popup(&surface);
         let _ = self.popups.track_popup(PopupKind::Xdg(surface));
     }
@@ -357,11 +359,12 @@ delegate_output!(Desk);
 // wp_viewporter: apps scale or crop their buffers (video players, the lock screen)
 smithay::delegate_viewporter!(Desk);
 
-/// wp_fractional_scale: Glyde draws at scale 1 for now; saying so keeps apps sharp
+/// wp_fractional_scale: apps learn the scale Glyde draws at (scale.rs), so they draw sharp
 impl smithay::wayland::fractional_scale::FractionalScaleHandler for Desk {
     fn new_fractional_scale(&mut self, surface: WlSurface) {
+        let s = self.scale;
         with_states(&surface, |states| {
-            smithay::wayland::fractional_scale::with_fractional_scale(states, |fs| fs.set_preferred_scale(1.0));
+            smithay::wayland::fractional_scale::with_fractional_scale(states, |fs| fs.set_preferred_scale(s));
         });
     }
 }

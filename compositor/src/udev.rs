@@ -170,6 +170,11 @@ impl Udev {
     }
 }
 
+/// A screen's width and height in mm, as it says (0: not known).
+fn screen_mm(fd: &DrmDeviceFd, conn: connector::Handle) -> (i32, i32) {
+    fd.get_connector(conn, false).ok().and_then(|c| c.size()).map(|(w, h)| (w as i32, h as i32)).unwrap_or((0, 0))
+}
+
 pub type Mirrored<'a> = RelocateRenderElement<RescaleRenderElement<&'a crate::render::CockpitElement>>;
 
 /// The same picture on a screen of another size: as large as it fits, in the middle.
@@ -211,6 +216,7 @@ impl Desk {
         let (lead, mirrors) = plan(list.len(), list[0].built_in, &wish, lid);
         let before: Vec<connector::Handle> = u.heads.iter().map(|h| h.conn).collect();
         let mut resized = None;
+        let lead_mm = screen_mm(&u.fd, list[lead].conn);
         if u.heads.first().map(|h| h.conn) != Some(list[lead].conn) {
             // it may be showing the same picture now
             u.heads.retain(|h| h.conn != list[lead].conn);
@@ -244,9 +250,10 @@ impl Desk {
             output.change_current_state(Some(m), None, None, None);
             output.set_preferred(m);
             let (w, h) = mode.size();
-            self.relayout((w as i32, h as i32).into());
-            self.lock_resize();
-            self.pointer_to(((w / 2) as f64, (h / 2) as f64).into(), 0);
+            self.screen_mm = lead_mm;
+            self.set_screen((w as i32, h as i32).into());
+            let size = self.layout.size;
+            self.pointer_to(((size.w / 2) as f64, (size.h / 2) as f64).into(), 0);
         }
         if before != after {
             tracing::info!("{} of {} screens on", after.len(), list.len());
@@ -426,9 +433,11 @@ pub fn init_udev(event_loop: &mut EventLoop<Desk>, state: &mut Desk) -> Result<(
     state.draw_cursor = true;
     state.backend = Some(crate::render::Backend::Udev(Box::new(u)));
     let (w, h) = drm_mode.size();
-    state.relayout((w as i32, h as i32).into());
+    state.screen_mm = (mw as i32, mh as i32);
+    state.set_screen((w as i32, h as i32).into());
     // pointer starts in the middle
-    state.pointer_to(((w / 2) as f64, (h / 2) as f64).into(), 0);
+    let size = state.layout.size;
+    state.pointer_to(((size.w / 2) as f64, (size.h / 2) as f64).into(), 0);
     state.render();
 
     // cables

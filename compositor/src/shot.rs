@@ -54,7 +54,8 @@ impl crate::Desk {
     /// Print: the whole screen as a PNG in ~/Pictures/Screenshots (and on the clipboard).
     pub fn screenshot(&mut self) {
         let Some(elements) = self.build_elements() else { return };
-        let size = self.layout.size;
+        // (the elements are in pixels)
+        let size = (self.pixels.w, self.pixels.h).into();
         let Some(backend) = self.backend.as_mut() else { return };
         let rgba = match capture(backend.renderer(), &elements, size, Rectangle::from_size(size)) {
             Ok(px) => px,
