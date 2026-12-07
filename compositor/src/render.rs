@@ -116,6 +116,8 @@ impl Desk {
         }
         self.upload_wallpaper();
         self.upload_icons();
+        // the dashboard's shaders: over a picture too (once; nothing when the GPU can't)
+        self.compile_road();
         // apps still gliding in: drawn again until they sit
         // (one that never draws is let be after a while)
         self.arrivals.retain(|(_, added, drawn)| match drawn {
@@ -213,7 +215,7 @@ impl Desk {
         let (lights, held) = (view.look.lights, (view.look.override_by, view.look.needle));
         let dash_lit = view.look.dash;
         // the road moves on (no faster than it should: in between it costs nothing)
-        let road_step = list.iter().any(|(d, _)| matches!(d, Draw::Road(..))) && self.road_step(lights, held);
+        let road_step = list.iter().any(|(d, _)| matches!(d, Draw::Road(..) | Draw::Cabin(..))) && self.road_step(lights, held);
         // the focused seat first, so its popups lie over the other seat
         let focused = self.focused();
         let seated: Vec<usize> = std::iter::once(focused)

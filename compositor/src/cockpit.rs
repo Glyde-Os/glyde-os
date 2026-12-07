@@ -1288,7 +1288,8 @@ pub fn paint(chrome: &Chrome, text: &Text, v: &View, t: f32) -> Vec<(Draw, f32)>
 
     let d_top = l.car_bottom();
     // ---- the car around the driver, when the road is seen
-    let road_seen = matches!(v.wall, WallView::Live("drive")) && v.cabin && !(apps_shown && switch_in == 0.0 && settings_in == 0.0);
+    // (over any wallpaper: the Living Road, a picture or another live one)
+    let road_seen = v.cabin && !(apps_shown && switch_in == 0.0 && settings_in == 0.0);
     let area = crate::road::cabin_area(l.size, d_top);
     // (sunk behind the dash: gone)
     let sunk = (chrome.cabin_sunk(v.cabin_stays) * area.size.h as f32).round() as i32;

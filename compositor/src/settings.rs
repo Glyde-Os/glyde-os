@@ -47,6 +47,7 @@ const SHORTCUTS: &[(&str, &str)] = &[
     ("Shift + N", "Bluetooth"),
     ("F", "The whole screen for this app, and back"),
     ("H", "The open road and the instruments: apps step aside"),
+    ("I", "The dashboard stays on the wallpaper, or goes"),
     ("W", "Next wallpaper (Shift: the one before)"),
     ("M", "Messages: all of them, and do not disturb"),
     ("L", "Lock the screen"),
@@ -472,7 +473,7 @@ impl Settings {
                         Control::Ignition => (cx.ignition, "IGNITION: THE CAR STARTS WHEN YOU LOG IN, AND STOPS WHEN YOU LOCK"),
                         Control::Dress => (cx.dress, "FILES, PASSWORD WINDOWS AND MENUS IN GLYDE'S COLOURS (APPS OPENED FROM NOW ON)"),
                         Control::Daily => (cx.daily, "LOOK BY ITSELF ONCE A DAY"),
-                        Control::Dashboard => (cx.dashboard, "DASHBOARD AND NEEDLES STAY ON THE ROAD (OFF: AT THE START, AND WITH SUPER + H)"),
+                        Control::Dashboard => (cx.dashboard, "DASHBOARD STAYS ON THE WALLPAPER, ANY WALLPAPER (SUPER + I; OFF: AT THE START, AND WITH SUPER + H)"),
                         _ => (cx.music, "MUSIC LIGHTS UP THE LIVING ROAD"),
                     };
                     f.label(what, r.loc.x, r.loc.y - 16, 9.0, c::T_DIM, Face::Brand, Align::Left);

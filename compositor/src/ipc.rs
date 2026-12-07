@@ -122,6 +122,7 @@ impl Desk {
             "power" => self.toggle_power(),
             "screens" if arg.is_empty() => self.next_screens(),
             "screens" => self.set_screens(arg),
+            "dashboard" => self.toggle_dashboard(),
             "scale" => self.set_scale(if crate::scale::parse(arg).is_some() { arg } else { "auto" }),
             // development: "mirror 1024 768 /tmp/m.ppm"
             "mirror" => {

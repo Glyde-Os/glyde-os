@@ -312,8 +312,10 @@ impl Desk {
 
     /// The live wallpaper moves only while it can be seen.
     pub fn wallpaper_moving(&self) -> bool {
+        // (the dashboard's needles move over a still picture too)
+        let dash = self.drive.cabin.is_some() && (self.config.dashboard || self.chrome.cabin_sunk(false) < 1.0);
         !self.lock.on
-            && matches!(&self.config.wallpaper, Wall::Live(n) if n != "calm")
+            && (matches!(&self.config.wallpaper, Wall::Live(n) if n != "calm") || dash)
             && (self.gears.is_empty() || self.home || self.switcher.is_some() || self.settings.is_some())
     }
 

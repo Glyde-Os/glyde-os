@@ -350,6 +350,25 @@ impl Desk {
         self.show_current();
     }
 
+    /// Super+I: the dashboard stays on the wallpaper (the open road, apps aside), or goes.
+    pub fn toggle_dashboard(&mut self) {
+        self.config.dashboard = !self.config.dashboard;
+        self.config.save();
+        if self.config.dashboard {
+            self.chrome.show_cabin(std::time::Duration::ZERO, false);
+            // seen at once: the apps step aside (Super + H brings them back)
+            if !self.home && !self.gears.is_empty() {
+                self.toggle_home();
+            }
+            self.say("Dashboard stays: Super + I again hides it");
+        } else {
+            // it sinks away from where it is
+            self.chrome.show_cabin(std::time::Duration::ZERO, true);
+            self.say("Dashboard hidden: Super + H shows it a moment");
+        }
+        self.needs_redraw = true;
+    }
+
     pub fn full_gear(&self) -> bool {
         !self.home
             && self.passenger.is_none()
