@@ -1,19 +1,19 @@
 # Glyde OS
 
-A light Linux desktop built like the cockpit of a car driving at night, with **AXEL**, an AI co-driver, built in.
+A light Linux desktop built like the cockpit of a car driving at night.
 
 Glyde has its own compositor, **Glyde Desktop** (Rust, [Smithay](https://github.com/Smithay/smithay)): no top bar, no
 window juggling. The app you use fills the windshield; one dash along the bottom holds everything else.
 
 - **Gears by name** — `1 Firefox  2 Files  +`: click one to shift. Hover for a live mirror, hold Super for every gear.
-- **The drive line** (Super+Space) — one field for apps, files, quick math, settings, Wi-Fi, Bluetooth and AXEL.
-- **AXEL** — ask in the drive line or out loud (Super+A). He answers briefly and can drive the desktop
-  ("open the browser", "timer 5 tea"). He thinks with the AI you choose: Claude, Gemini, ChatGPT or a local model.
-  His voice and hearing run on your own machine.
+- **The drive line** (Super+Space) — one field for apps, files, quick math, settings, Wi-Fi and Bluetooth.
 - **The Living Road** — a live wallpaper: a night drive with a neon city, lamps, palms and weather, that follows your
   music and your messages. Moves only when it's seen; everything has an off switch.
 - **Its own apps** — Files, Notes, Pictures, Music, Store and **Glyde Browser** (WebKit, with an ad blocker built in),
   in Glyde's look.
+- **AXEL, if you want him** — an optional assistant in the drive line or out loud (Super+A) that can also drive the
+  desktop ("open the browser", "timer 5 tea"). Off until you choose an AI: your own Claude, Gemini or ChatGPT
+  account, or a local model. Glyde works fully without one. His voice and hearing run on your own machine.
 - **The rest you need** — several screens, touch, screen lock, battery warnings, system updates, a safe-mode boot entry.
 
 Website: **https://glyde-os.github.io**
