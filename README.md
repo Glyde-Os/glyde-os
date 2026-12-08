@@ -58,6 +58,11 @@ target/release/glyde bench road.ppm hour=22 cabin=0   # render and time the Livi
 Running `glyde` inside another Wayland desktop opens it in a window, for trying things safely.
 `glyde msg <command>` talks to a running Glyde (`glyde msg status`, `glyde msg dashboard off`, …).
 
+## Security and privacy
+
+No telemetry, no accounts of its own; signed updates; the AI only if you choose one. What Glyde
+sends where, what protects you, and how to report a problem privately: [SECURITY.md](SECURITY.md).
+
 ## Licence
 
 Glyde OS is free software under the **GNU General Public License v3.0 or later** — see [LICENSE](LICENSE).

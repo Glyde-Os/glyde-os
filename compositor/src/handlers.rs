@@ -370,6 +370,28 @@ impl smithay::wayland::fractional_scale::FractionalScaleHandler for Desk {
 }
 smithay::delegate_fractional_scale!(Desk);
 
+/// wp_security_context: Flatpak opens a socket of its own for each sandboxed app; what connects
+/// through it is marked, and kept from screencopy, data control and the lock (state::trusted).
+impl smithay::wayland::security_context::SecurityContextHandler for Desk {
+    fn context_created(
+        &mut self,
+        source: smithay::wayland::security_context::SecurityContextListenerSource,
+        context: smithay::wayland::security_context::SecurityContext,
+    ) {
+        tracing::info!("sandbox: {:?} {:?}", context.sandbox_engine, context.app_id);
+        let added = self.loop_handle.insert_source(source, move |stream, _, state| {
+            let data = crate::state::ClientState { security_context: Some(context.clone()), ..Default::default() };
+            if let Err(e) = state.display_handle.insert_client(stream, std::sync::Arc::new(data)) {
+                tracing::warn!("sandboxed client refused: {e}");
+            }
+        });
+        if let Err(e) = added {
+            tracing::warn!("sandbox socket: {e}");
+        }
+    }
+}
+smithay::delegate_security_context!(Desk);
+
 // wp_cursor_shape: apps name a pointer shape; Glyde draws its own pointer anyway
 impl smithay::wayland::tablet_manager::TabletSeatHandler for Desk {}
 smithay::delegate_cursor_shape!(Desk);

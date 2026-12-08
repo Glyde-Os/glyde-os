@@ -199,17 +199,18 @@ impl Desk {
         let data_control_state = smithay::wayland::selection::wlr_data_control::DataControlState::new::<Self, _>(
             &dh,
             Some(&primary_selection_state),
-            |_| true,
+            trusted,
         );
         let ext_data_control_state = smithay::wayland::selection::ext_data_control::DataControlState::new::<Self, _>(
             &dh,
             Some(&primary_selection_state),
-            |_| true,
+            trusted,
         );
+        smithay::wayland::security_context::SecurityContextState::new::<Self, _>(&dh, trusted);
         smithay::wayland::fractional_scale::FractionalScaleManagerState::new::<Self>(&dh);
         smithay::wayland::cursor_shape::CursorShapeManagerState::new::<Self>(&dh);
         crate::lock::init(&event_loop.handle());
-        let lock = crate::lock::Lock::new(smithay::wayland::session_lock::SessionLockManagerState::new::<Self, _>(&dh, |_| true));
+        let lock = crate::lock::Lock::new(smithay::wayland::session_lock::SessionLockManagerState::new::<Self, _>(&dh, trusted));
 
         let config = crate::config::Config::load();
         let mut seat: Seat<Self> = seat_state.new_wl_seat(&dh, "seat0");
@@ -482,6 +483,14 @@ pub fn which(prog: &str) -> bool {
 #[derive(Default)]
 pub struct ClientState {
     pub compositor_state: CompositorClientState,
+    /// set for apps in a sandbox (Flatpak says so through wp_security_context)
+    pub security_context: Option<smithay::wayland::security_context::SecurityContext>,
+}
+
+/// An app outside any sandbox. Sandboxed ones (apps from the Store, through Flatpak) don't get
+/// what could spy or take over: pictures of the screen, the clipboard at any time, the lock.
+pub fn trusted(client: &smithay::reexports::wayland_server::Client) -> bool {
+    client.get_data::<ClientState>().is_none_or(|d| d.security_context.is_none())
 }
 
 impl ClientData for ClientState {

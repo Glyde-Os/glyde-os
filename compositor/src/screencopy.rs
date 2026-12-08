@@ -42,6 +42,11 @@ impl GlobalDispatch<ZwlrScreencopyManagerV1, ()> for Desk {
     ) {
         data_init.init(manager, ());
     }
+
+    /// Sandboxed apps (Flatpak) never see it: no pictures of the screen behind your back.
+    fn can_view(client: Client, _: &()) -> bool {
+        crate::state::trusted(&client)
+    }
 }
 
 impl Dispatch<ZwlrScreencopyManagerV1, ()> for Desk {

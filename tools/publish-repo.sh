@@ -11,7 +11,9 @@
 #   SITE=/other/site tools/publish-repo.sh
 #
 # The key lives in its own keyring, ~/.local/share/glyde-signing (made 2026-12-04, 5 years);
-# packaging/keys/glyde.asc is its public half, which the installer trusts.
+# packaging/keys/glyde.asc is its public half, which the installer trusts. It has a password: a
+# window asks for it once (gpg-agent keeps it 10 minutes), so a copy of this PC's files alone can't
+# sign an update.
 set -euo pipefail
 [ "$(id -u)" != 0 ] || { echo "run as yourself (makepkg won't run as root)" >&2; exit 1; }
 SRC="$(cd "$(dirname "$0")/.." && pwd)"
@@ -32,10 +34,10 @@ echo "== glyde"
 (cd "$SRC/packaging/glyde" && PKGDEST="$W/out" makepkg -d -f --noconfirm)
 rm -rf "$SRC/packaging/glyde/src" "$SRC/packaging/glyde/pkg"
 
-echo "== signing and adding"
+echo "== signing and adding (the key's password is asked in a window)"
 for p in "$W/out"/*.pkg.tar.zst; do
     case "$p" in *-debug-*) continue ;; esac   # (symbols for debugging: not for users)
-    gpg --batch --yes --pinentry-mode loopback --passphrase '' -u "$KEY" --detach-sign "$p"
+    gpg --yes -u "$KEY" --detach-sign "$p"
     cp "$p" "$p.sig" "$REPO/"
     # -R: the version it replaces goes; -s: the database is signed too
     repo-add -q -R -s -k "$KEY" "$REPO/glyde.db.tar.gz" "$REPO/$(basename "$p")"
