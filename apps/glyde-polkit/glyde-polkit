@@ -250,10 +250,13 @@ class App(Adw.Application):
         if self.process:
             subject = Polkit.UnixProcess.new_for_owner(self.process, 0, os.getuid())
         else:
-            subject = Polkit.UnixSession.new_for_process_sync(os.getpid(), None)
+            try:
+                subject = Polkit.UnixSession.new_for_process_sync(os.getpid(), None)
+            except GLib.Error:
+                subject = None
         if subject is None:
             print("glyde-polkit: not in a login session", file=sys.stderr)
-            return self.quit()
+            return self.fall_back()
         self.agent = Agent(self)
         # SIGUSR1: every open request is cancelled, as if Cancel was pressed (scripts, tests)
         GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, 10, lambda: [w.finish(False) for w in list(self.agent.asks.values())] or True)
@@ -262,7 +265,16 @@ class App(Adw.Application):
         except GLib.Error as e:
             # another agent already answers for this session (polkit-gnome, say): leave it be
             print(f"glyde-polkit: {e.message}", file=sys.stderr)
-            return self.quit()
+            if "already" in e.message.lower():
+                return self.quit()
+            return self.fall_back()
+
+    def fall_back(self):
+        """Something must answer password requests: when this can't, the GNOME agent does."""
+        other = "/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1"
+        if not self.process and os.path.isfile(other):
+            os.execv(other, [other])
+        self.quit()
 
     def do_activate(self):
         pass

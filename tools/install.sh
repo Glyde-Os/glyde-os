@@ -21,7 +21,9 @@ gone() { # take away everything installed under a name
           "$PREFIX/usr/share/xdg-desktop-portal/$1-portals.conf" \
           "$PREFIX/usr/local/share/$1/hyprlock.conf" \
           "$PREFIX/usr/local/lib/$1/glyde_ui.py"
-    rm -f "$PREFIX/usr/local/bin/$1-polkit"
+    rm -f "$PREFIX/usr/local/bin/$1-polkit" "$PREFIX/usr/local/bin/$1-picker" \
+          "$PREFIX/usr/share/xdg-desktop-portal/portals/$1.portal" \
+          "$PREFIX/usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.$1.service"
     for app in files notes pictures music store browser; do
         rm -f "$PREFIX/usr/local/bin/$1-$app" "$PREFIX/usr/local/share/applications/$1-$app.desktop"
         rm -f "$PREFIX/usr/local/share/icons/hicolor/scalable/apps/os.$1.${app^}.svg"
@@ -50,6 +52,10 @@ for app in files notes pictures music store browser; do
 done
 # the password window (polkit agent) in Glyde's look; the session starts it
 install -Dm755 "$SRC/apps/glyde-polkit/glyde-polkit" "$PREFIX/usr/local/bin/glyde-polkit"
+# the Open and Save windows (the portal's FileChooser), started by D-Bus when an app asks
+install -Dm755 "$SRC/apps/glyde-picker/glyde-picker" "$PREFIX/usr/local/bin/glyde-picker"
+install -Dm644 "$SRC/apps/glyde-picker/glyde.portal" "$PREFIX/usr/share/xdg-desktop-portal/portals/glyde.portal"
+install -Dm644 "$SRC/apps/glyde-picker/org.freedesktop.impl.portal.desktop.glyde.service" "$PREFIX/usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.glyde.service"
 update-desktop-database -q "$PREFIX/usr/local/share/applications" 2>/dev/null || true
 # --with-x11: also the package that lets X11-only apps (VLC...) open
 if [ "${1:-}" = --with-x11 ] && ! command -v xwayland-satellite >/dev/null; then

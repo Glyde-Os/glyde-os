@@ -1,0 +1,547 @@
+#!/usr/bin/env python3
+"""Glyde's Open and Save windows: the FileChooser of xdg-desktop-portal for a Glyde session.
+
+Apps ask the portal for a file (Glyde's own apps, Flatpak apps, Firefox, Steam...); the portal
+asks this program (glyde-portals.conf: FileChooser=glyde), which shows the window in Glyde's look
+and answers with what was chosen. D-Bus starts it when it is first needed.
+
+  glyde-picker                 the portal backend (org.freedesktop.impl.portal.desktop.glyde)
+  glyde-picker --try open|save one window, printing the answer (for trying it out)
+"""
+import fnmatch
+import os
+import sys
+import time
+from urllib.parse import quote, unquote
+
+sys.path[:0] = [os.path.join(os.path.dirname(os.path.realpath(__file__)), ".."), "/usr/local/lib/glyde"]
+
+import gi  # noqa: E402
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk  # noqa: E402
+
+import glyde_ui as ui  # noqa: E402
+
+BUS_NAME = "org.freedesktop.impl.portal.desktop.glyde"
+OBJECT = "/org/freedesktop/portal/desktop"
+OK, CANCELLED = 0, 1
+
+PORTAL_XML = """
+<node>
+  <interface name="org.freedesktop.impl.portal.FileChooser">
+    <method name="OpenFile">
+      <arg type="o" name="handle" direction="in"/><arg type="s" name="app_id" direction="in"/>
+      <arg type="s" name="parent_window" direction="in"/><arg type="s" name="title" direction="in"/>
+      <arg type="a{sv}" name="options" direction="in"/>
+      <arg type="u" name="response" direction="out"/><arg type="a{sv}" name="results" direction="out"/>
+    </method>
+    <method name="SaveFile">
+      <arg type="o" name="handle" direction="in"/><arg type="s" name="app_id" direction="in"/>
+      <arg type="s" name="parent_window" direction="in"/><arg type="s" name="title" direction="in"/>
+      <arg type="a{sv}" name="options" direction="in"/>
+      <arg type="u" name="response" direction="out"/><arg type="a{sv}" name="results" direction="out"/>
+    </method>
+    <method name="SaveFiles">
+      <arg type="o" name="handle" direction="in"/><arg type="s" name="app_id" direction="in"/>
+      <arg type="s" name="parent_window" direction="in"/><arg type="s" name="title" direction="in"/>
+      <arg type="a{sv}" name="options" direction="in"/>
+      <arg type="u" name="response" direction="out"/><arg type="a{sv}" name="results" direction="out"/>
+    </method>
+  </interface>
+</node>
+"""
+
+REQUEST_XML = """
+<node><interface name="org.freedesktop.impl.portal.Request"><method name="Close"/></interface></node>
+"""
+
+CSS = """
+window.picker { background: #0b0b0d; }
+.picker .side { background: #0f0f12; border-right: 1px solid #1c1c22; padding: 18px 10px; }
+.picker .side .caps { margin: 4px 12px 8px 12px; }
+.picker .place { padding: 8px 12px; border-radius: 8px; color: #a7a09a; background: none; box-shadow: none; }
+.picker .place:hover { background: #15151a; color: #e8e4e0; }
+.picker .place.on { background: alpha(@A@, 0.12); color: #e8e4e0; box-shadow: inset 2px 0 @A@; }
+.picker .top { padding: 14px 18px 10px 18px; border-bottom: 1px solid #1c1c22; }
+.picker .heading { font-size: 15pt; font-weight: 400; color: #e8e4e0; }
+.picker .where { color: #a7a09a; font-size: 10pt; }
+.picker .round { min-width: 34px; min-height: 34px; padding: 0; border-radius: 8px; background: #15151a; box-shadow: inset 0 0 0 1px #23232a; color: #a7a09a; }
+.picker .round:hover { color: #e8e4e0; background: #1c1c22; }
+.picker listview { background: #0b0b0d; }
+.picker listview > row { padding: 6px 18px; color: #e8e4e0; }
+.picker listview > row:hover { background: #121216; }
+.picker listview > row:selected { background: alpha(@A@, 0.14); box-shadow: inset 2px 0 @A@; }
+.picker .meta { color: #79736e; font-size: 9pt; font-feature-settings: "tnum"; }
+.picker .empty { color: #79736e; }
+.picker .bottom { padding: 12px 18px 16px 18px; border-top: 1px solid #1c1c22; background: #0f0f12; }
+.picker entry, .picker dropdown > button {
+    min-height: 34px; background: #15151a; border-radius: 8px; box-shadow: inset 0 0 0 1px #23232a; outline: none;
+}
+.picker entry:focus-within { box-shadow: inset 0 0 0 2px @A@; }
+.picker entry > text { background: none; box-shadow: none; }
+.picker .act {
+    min-height: 34px; padding: 0 18px; border-radius: 8px; font-weight: 400;
+    background: #15151a; color: #a7a09a; box-shadow: inset 0 0 0 1px #23232a;
+}
+.picker .act:hover { background: #1c1c22; color: #e8e4e0; }
+.picker .act.go { background: alpha(@A@, 0.14); color: #e8e4e0; box-shadow: inset 0 0 0 2px @A@; }
+.picker .act:disabled { opacity: 0.45; }
+"""
+
+
+def path_of(ay):
+    """A portal 'ay' (bytes, maybe NUL-ended) as a path."""
+    if not ay:
+        return None
+    b = bytes(ay)
+    return os.fsdecode(b.rstrip(b"\0")) or None
+
+
+def uri(path):
+    return "file://" + quote(path)
+
+
+def size_text(n):
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if n < 1024 or unit == "TB":
+            return f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}"
+        n /= 1024
+
+
+def when_text(t):
+    lt, now = time.localtime(t), time.localtime()
+    if lt[:3] == now[:3]:
+        return time.strftime("%H:%M", lt)
+    if lt.tm_year == now.tm_year:
+        return time.strftime("%-d %b", lt)
+    return time.strftime("%-d %b %Y", lt)
+
+
+def places():
+    """Home and the usual folders that exist, then mounted drives."""
+    home = GLib.get_home_dir()
+    out = [("Home", home, "user-home-symbolic")]
+    for d, icon in ((GLib.UserDirectory.DIRECTORY_DESKTOP, "user-desktop-symbolic"),
+                    (GLib.UserDirectory.DIRECTORY_DOCUMENTS, "folder-documents-symbolic"),
+                    (GLib.UserDirectory.DIRECTORY_DOWNLOAD, "folder-download-symbolic"),
+                    (GLib.UserDirectory.DIRECTORY_PICTURES, "folder-pictures-symbolic"),
+                    (GLib.UserDirectory.DIRECTORY_MUSIC, "folder-music-symbolic"),
+                    (GLib.UserDirectory.DIRECTORY_VIDEOS, "folder-videos-symbolic")):
+        p = GLib.get_user_special_dir(d)
+        if p and p != home and os.path.isdir(p):
+            out.append((os.path.basename(p), p, icon))
+    for m in Gio.VolumeMonitor.get().get_mounts():
+        root = m.get_root().get_path()
+        if root and root != "/":
+            out.append((m.get_name(), root, "drive-harddisk-symbolic"))
+    return out
+
+
+class Filter:
+    """One of the app's filters: a name and globs / mime types."""
+
+    def __init__(self, name, rules):
+        self.name, self.globs, self.mimes = name, [], []
+        for kind, pattern in rules:
+            (self.globs if kind == 0 else self.mimes).append(pattern)
+
+    def lets(self, name):
+        low = name.lower()
+        if any(fnmatch.fnmatch(low, g.lower()) for g in self.globs):
+            return True
+        if self.mimes:
+            t, _ = Gio.content_type_guess(name, None)
+            return any(m == "*" or Gio.content_type_is_a(t, Gio.content_type_from_mime_type(m) or m) for m in self.mimes)
+        return False
+
+    def raw(self):
+        return (self.name, [(0, g) for g in self.globs] + [(1, m) for m in self.mimes])
+
+
+class Entry(GObject.Object):
+    def __init__(self, name, path, folder, size, mtime):
+        super().__init__()
+        self.name, self.path, self.folder, self.size, self.mtime = name, path, folder, size, mtime
+
+
+class Picker(Adw.ApplicationWindow):
+    """One Open or Save window. `done(response, results)` gets the answer once."""
+
+    def __init__(self, app, mode, title, options, done, parent=""):
+        super().__init__(application=app, title=title or ("Save" if mode != "open" else "Open"))
+        # in front of the app that asked: its window, as the portal names it ("wayland:HANDLE")
+        if parent.startswith("wayland:"):
+            self.connect("realize", lambda w: self.attach(parent[len("wayland:"):]))
+        self.add_css_class("picker")
+        self.set_default_size(920, 600)
+        self.mode, self.done = mode, done
+        self.multiple = bool(options.get("multiple", False)) and mode == "open"
+        self.folders_only = bool(options.get("directory", False))
+        self.hidden = False
+        self.filters = [Filter(n, r) for n, r in options.get("filters", [])]
+        cur = options.get("current_filter")
+        self.filter = None
+        if cur:
+            f = Filter(*cur)
+            self.filter = next((x for x in self.filters if x.name == f.name), f)
+            if self.filter not in self.filters:
+                self.filters.insert(0, self.filter)
+        elif self.filters:
+            self.filter = self.filters[0]
+        self.save_names = [path_of(f) for f in options.get("files", [])] if mode == "saves" else []
+
+        start = path_of(options.get("current_folder"))
+        current_file = path_of(options.get("current_file"))
+        if current_file:
+            start = os.path.dirname(current_file)
+        if not start or not os.path.isdir(start):
+            start = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DOWNLOAD) if mode != "open" else None
+            start = start if start and os.path.isdir(start) else GLib.get_home_dir()
+        self.dir = start
+
+        # ---- the window: places on the left; where, the files, and the answer on the right
+        side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, width_request=210)
+        side.add_css_class("side")
+        caps = Gtk.Label(label="PLACES", xalign=0)
+        caps.add_css_class("caps")
+        side.append(caps)
+        self.place_buttons = []
+        for name, p, icon in places():
+            b = Gtk.Button()
+            row = Gtk.Box(spacing=10)
+            row.append(Gtk.Image(icon_name=icon))
+            row.append(Gtk.Label(label=name, xalign=0, ellipsize=3))
+            b.set_child(row)
+            b.add_css_class("place")
+            b.connect("clicked", lambda _b, p=p: self.go(p))
+            b.place = p
+            side.append(b)
+            self.place_buttons.append(b)
+
+        top = Gtk.Box(spacing=10)
+        top.add_css_class("top")
+        up = Gtk.Button(icon_name="go-up-symbolic", tooltip_text="Up a folder (Alt+Up)")
+        up.add_css_class("round")
+        up.connect("clicked", lambda *_: self.go(os.path.dirname(self.dir)))
+        texts = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, hexpand=True)
+        self.heading = Gtk.Label(label=self.get_title(), xalign=0, ellipsize=3)
+        self.heading.add_css_class("heading")
+        self.where = Gtk.Label(xalign=0, ellipsize=1)
+        self.where.add_css_class("where")
+        texts.append(self.heading)
+        texts.append(self.where)
+        dots = Gtk.ToggleButton(icon_name="view-reveal-symbolic", tooltip_text="Hidden files (Ctrl+H)")
+        dots.add_css_class("round")
+        dots.connect("toggled", lambda b: self.show_hidden(b.get_active()))
+        self.dots = dots
+        top.append(up)
+        top.append(texts)
+        top.append(dots)
+
+        self.store = Gio.ListStore(item_type=Entry)
+        sel_cls = Gtk.MultiSelection if self.multiple else Gtk.SingleSelection
+        self.sel = sel_cls(model=self.store)
+        if not self.multiple:
+            self.sel.set_autoselect(False)
+            self.sel.set_can_unselect(True)
+        self.sel.connect("selection-changed", lambda *_: self.chosen_changed())
+        factory = Gtk.SignalListItemFactory()
+        factory.connect("setup", self.row_setup)
+        factory.connect("bind", self.row_bind)
+        self.list = Gtk.ListView(model=self.sel, factory=factory, vexpand=True)
+        self.list.connect("activate", self.on_activate)
+        scroll = Gtk.ScrolledWindow(child=self.list, vexpand=True)
+        self.empty = Gtk.Label(label="Nothing here", vexpand=True, visible=False)
+        self.empty.add_css_class("empty")
+
+        bottom = Gtk.Box(spacing=10)
+        bottom.add_css_class("bottom")
+        self.name_entry = Gtk.Entry(hexpand=True, placeholder_text="Name", visible=mode == "save", activates_default=True)
+        self.name_entry.connect("activate", lambda *_: self.accept())
+        self.name_entry.connect("changed", lambda *_: self.chosen_changed())
+        if mode == "save":
+            self.name_entry.set_text(options.get("current_name") or (os.path.basename(current_file) if current_file else ""))
+        bottom.append(self.name_entry)
+        if mode != "save":
+            bottom.append(Gtk.Box(hexpand=True))
+        if self.filters and not self.folders_only:
+            names = Gtk.StringList.new([f.name for f in self.filters])
+            dd = Gtk.DropDown(model=names, selected=self.filters.index(self.filter) if self.filter in self.filters else 0)
+            dd.connect("notify::selected", lambda d, _p: self.set_filter(self.filters[d.get_selected()]))
+            bottom.append(dd)
+        cancel = Gtk.Button(label="Cancel")
+        cancel.add_css_class("act")
+        cancel.connect("clicked", lambda *_: self.finish(CANCELLED, {}))
+        label = options.get("accept_label") or ("Save" if mode != "open" else ("Choose" if self.folders_only else "Open"))
+        self.go_button = Gtk.Button(label=label.replace("_", ""))
+        self.go_button.add_css_class("act")
+        self.go_button.add_css_class("go")
+        self.go_button.connect("clicked", lambda *_: self.accept())
+        self.set_default_widget(self.go_button)
+        bottom.append(cancel)
+        bottom.append(self.go_button)
+
+        right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, hexpand=True)
+        right.append(top)
+        right.append(scroll)
+        right.append(self.empty)
+        right.append(bottom)
+        whole = Gtk.Box()
+        whole.append(side)
+        whole.append(right)
+        self.set_content(whole)
+
+        keys = Gtk.EventControllerKey()
+        keys.connect("key-pressed", self.on_key)
+        self.add_controller(keys)
+        self.connect("close-request", lambda *_: (self.finish(CANCELLED, {}), True)[1])
+        self.go(self.dir)
+        if mode == "save":
+            self.name_entry.grab_focus()
+            stem = os.path.splitext(self.name_entry.get_text())[0]
+            GLib.idle_add(lambda: self.name_entry.select_region(0, len(stem)) or False)
+        else:
+            self.list.grab_focus()
+
+    def attach(self, handle):
+        try:
+            gi.require_version("GdkWayland", "4.0")
+            from gi.repository import GdkWayland
+            top = self.get_surface()
+            if isinstance(top, GdkWayland.WaylandToplevel):
+                top.set_transient_for_exported(handle)
+                self.set_modal(True)
+        except (ValueError, ImportError):
+            pass
+
+    # ---- rows
+    def row_setup(self, _f, item):
+        box = Gtk.Box(spacing=12)
+        icon = Gtk.Image(pixel_size=20)
+        name = Gtk.Label(xalign=0, hexpand=True, ellipsize=3)
+        meta = Gtk.Label(xalign=1)
+        meta.add_css_class("meta")
+        when = Gtk.Label(xalign=1, width_chars=11)
+        when.add_css_class("meta")
+        for w in (icon, name, meta, when):
+            box.append(w)
+        item.set_child(box)
+
+    def row_bind(self, _f, item):
+        e = item.get_item()
+        icon, name, meta, when = list(self.children(item.get_child()))
+        if e.folder:
+            icon.set_from_icon_name("folder-symbolic")
+        else:
+            t, _ = Gio.content_type_guess(e.name, None)
+            icon.set_from_gicon(Gio.content_type_get_symbolic_icon(t))
+        name.set_label(e.name)
+        meta.set_label("" if e.folder else size_text(e.size))
+        when.set_label(when_text(e.mtime))
+
+    @staticmethod
+    def children(w):
+        c = w.get_first_child()
+        while c:
+            yield c
+            c = c.get_next_sibling()
+
+    # ---- the folder
+    def go(self, path):
+        if not path or not os.path.isdir(path):
+            return
+        try:
+            names = os.listdir(path)
+        except OSError:
+            return
+        self.dir = path
+        items = []
+        for n in names:
+            if n.startswith(".") and not self.hidden:
+                continue
+            p = os.path.join(path, n)
+            try:
+                st = os.stat(p)
+            except OSError:
+                continue
+            folder = os.path.isdir(p)
+            if not folder and (self.folders_only or (self.filter is not None and not self.filter.lets(n))):
+                continue
+            items.append(Entry(n, p, folder, st.st_size, st.st_mtime))
+        items.sort(key=lambda e: (not e.folder, e.name.lower()))
+        self.store.splice(0, self.store.get_n_items(), items)
+        self.empty.set_visible(not items)
+        home = GLib.get_home_dir()
+        shown = "~" + path[len(home):] if path == home or path.startswith(home + "/") else path
+        self.where.set_label(shown)
+        for b in self.place_buttons:
+            (b.add_css_class if b.place == path else b.remove_css_class)("on")
+        self.chosen_changed()
+
+    def set_filter(self, f):
+        self.filter = f
+        self.go(self.dir)
+
+    def show_hidden(self, on):
+        self.hidden = on
+        self.go(self.dir)
+
+    def chosen(self):
+        out = []
+        bits = self.sel.get_selection()
+        for i in range(bits.get_size()):
+            out.append(self.store.get_item(bits.get_nth(i)))
+        return out
+
+    def chosen_changed(self):
+        if not hasattr(self, "go_button"):
+            return  # (still building the window)
+        picked = self.chosen()
+        if self.mode == "save":
+            if len(picked) == 1 and not picked[0].folder:
+                self.name_entry.set_text(picked[0].name)
+            ok = bool(self.name_entry.get_text().strip())
+        elif self.mode == "saves" or self.folders_only:
+            ok = True  # (the folder shown, or the one chosen)
+        else:
+            ok = any(not e.folder for e in picked)
+        self.go_button.set_sensitive(ok)
+
+    def on_activate(self, _list, pos):
+        e = self.store.get_item(pos)
+        if e.folder:
+            self.go(e.path)
+        else:
+            self.accept()
+
+    def on_key(self, _c, key, _code, state):
+        ctrl = state & Gdk.ModifierType.CONTROL_MASK
+        if key == Gdk.KEY_Escape:
+            self.finish(CANCELLED, {})
+            return True
+        if ctrl and key in (Gdk.KEY_h, Gdk.KEY_H):
+            self.dots.set_active(not self.dots.get_active())
+            return True
+        if (state & Gdk.ModifierType.ALT_MASK and key == Gdk.KEY_Up) or (key == Gdk.KEY_BackSpace and not self.name_entry.has_focus()):
+            self.go(os.path.dirname(self.dir))
+            return True
+        return False
+
+    # ---- the answer
+    def accept(self):
+        if not self.go_button.get_sensitive():
+            return
+        picked = self.chosen()
+        results = {}
+        if self.mode == "save":
+            name = self.name_entry.get_text().strip()
+            target = name if os.path.isabs(name) else os.path.join(self.dir, name)
+            if os.path.isdir(target):
+                return self.go(target)
+            if os.path.exists(target) and not getattr(self, "replace_ok", False):
+                return self.ask_replace(name)
+            results["uris"] = GLib.Variant("as", [uri(target)])
+        elif self.mode == "saves":
+            folder = picked[0].path if len(picked) == 1 and picked[0].folder else self.dir
+            results["uris"] = GLib.Variant("as", [uri(os.path.join(folder, n)) for n in self.save_names])
+        elif self.folders_only:
+            folder = picked[0].path if len(picked) == 1 and picked[0].folder else self.dir
+            results["uris"] = GLib.Variant("as", [uri(folder)])
+        else:
+            files = [e.path for e in picked if not e.folder]
+            if not files:
+                return
+            results["uris"] = GLib.Variant("as", [uri(p) for p in files])
+        if self.filter is not None and self.mode != "saves":
+            results["current_filter"] = GLib.Variant("(sa(us))", self.filter.raw())
+        self.finish(OK, results)
+
+    def ask_replace(self, name):
+        dlg = Adw.AlertDialog(heading=f"Replace “{os.path.basename(name)}”?",
+                              body="A file with this name is already here. Saving puts the new one in its place.")
+        dlg.add_response("cancel", "Cancel")
+        dlg.add_response("replace", "Replace")
+        dlg.set_response_appearance("replace", Adw.ResponseAppearance.DESTRUCTIVE)
+        dlg.set_default_response("cancel")
+
+        def answered(d, r):
+            if d.choose_finish(r) == "replace":
+                self.replace_ok = True
+                self.accept()
+        dlg.choose(self, None, answered)
+
+    def finish(self, response, results):
+        if self.done is None:
+            return False
+        done, self.done = self.done, None
+        self.destroy()
+        done(response, results)
+        return False
+
+
+class Portal:
+    """org.freedesktop.impl.portal.FileChooser on the session bus."""
+
+    def __init__(self, app, bus):
+        self.app, self.bus, self.open = app, bus, {}
+        info = Gio.DBusNodeInfo.new_for_xml(PORTAL_XML).interfaces[0]
+        bus.register_object(OBJECT, info, self.on_call, None, None)
+        self.request_info = Gio.DBusNodeInfo.new_for_xml(REQUEST_XML).interfaces[0]
+
+    def on_call(self, bus, sender, path, iface, method, params, invocation):
+        handle, app_id, parent, title, options = params.unpack()
+        mode = {"OpenFile": "open", "SaveFile": "save", "SaveFiles": "saves"}[method]
+        reg = []
+
+        def done(response, results):
+            for r in reg:
+                bus.unregister_object(r)
+            self.open.pop(handle, None)
+            invocation.return_value(GLib.Variant("(ua{sv})", (response, results)))
+
+        win = Picker(self.app, mode, title, options, done, parent)
+        self.open[handle] = win
+        try:
+            # the app (or the portal) may take the question back: Request.Close
+            reg.append(bus.register_object(handle, self.request_info,
+                                           lambda *a: (win.finish(CANCELLED, {}), a[-1].return_value(None)), None, None))
+        except GLib.Error:
+            pass
+        win.present()
+
+
+class App(Adw.Application):
+    def __init__(self, trying):
+        super().__init__(application_id="os.glyde.Picker", flags=Gio.ApplicationFlags.NON_UNIQUE)
+        self.trying = trying
+
+    def do_startup(self):
+        Adw.Application.do_startup(self)
+        a = ui.start(self)
+        p = Gtk.CssProvider()
+        p.load_from_string(CSS.replace("@A@", a))
+        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), p, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
+        if self.trying:
+            return
+        self.hold()
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        self.portal = Portal(self, bus)
+        Gio.bus_own_name_on_connection(bus, BUS_NAME, Gio.BusNameOwnerFlags.NONE, None,
+                                       lambda *_: (print("glyde-picker: the name is taken", file=sys.stderr), self.quit()))
+
+    def do_activate(self):
+        if self.trying:
+            opts = {"filters": [("Pictures", [(1, "image/*")]), ("All files", [(0, "*")])], "multiple": True} \
+                if self.trying == "open" else {"current_name": "Untitled.txt"}
+
+            def done(response, results):
+                print(response, {k: v.unpack() for k, v in results.items()}, flush=True)
+                self.quit()
+            Picker(self, self.trying, "Open a picture" if self.trying == "open" else "Save the note", opts, done).present()
+
+
+if __name__ == "__main__":
+    trying = sys.argv[2] if len(sys.argv) > 2 and sys.argv[1] == "--try" else None
+    sys.exit(App(trying).run([sys.argv[0]]))

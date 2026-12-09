@@ -377,6 +377,9 @@ impl Desk {
             .env("SDL_VIDEODRIVER", sdl)
             .env("MOZ_ENABLE_WAYLAND", "1")
             .env("ELECTRON_OZONE_PLATFORM_HINT", "wayland")
+            // Open and Save windows through the portal, so they are Glyde's (glyde-picker)
+            .env("GDK_DEBUG", "portals")
+            .env("GTK_USE_PORTAL", "1")
             .env_remove("HYPRLAND_INSTANCE_SIGNATURE")
             .env("GLYDE_SOCKET", crate::ipc::socket_path());
         // Qt programs take GTK's colours where they can

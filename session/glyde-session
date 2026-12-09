@@ -5,6 +5,8 @@ export XDG_SESSION_DESKTOP=glyde
 export XDG_SESSION_TYPE=wayland
 # apps: native Wayland where they can
 export MOZ_ENABLE_WAYLAND=1 QT_QPA_PLATFORM="wayland;xcb" SDL_VIDEODRIVER=wayland ELECTRON_OZONE_PLATFORM_HINT=wayland
+# Open and Save windows through the portal, so they are Glyde's own (glyde-picker)
+export GDK_DEBUG=portals GTK_USE_PORTAL=1
 unset DISPLAY WAYLAND_DISPLAY
 # the user's own programs (Claude Code lives in ~/.local/bin)
 case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$PATH" ;; esac
