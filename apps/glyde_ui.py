@@ -50,6 +50,20 @@ window.glyde { background: #0b0b0d; }
 """
 
 DIALOG_CSS = """
+/* menus (the ⋯ menus, right-click menus, also the browser's page menu) */
+popover > contents, popover > arrow { background: #0f0f12; border-color: #23232a; color: #e8e4e0; }
+popover > contents { border-radius: 10px; box-shadow: 0 0 0 1px #23232a, 0 14px 36px rgba(0, 0, 0, 0.65); }
+popover.menu > contents { padding: 6px; }
+popover.menu modelbutton { min-height: 32px; padding: 0 12px; border-radius: 6px; color: #e8e4e0; }
+popover.menu modelbutton:hover, popover.menu modelbutton:selected, popover.menu modelbutton:focus-visible {
+    background: alpha(@A@, 0.14); box-shadow: inset 2px 0 @A@; outline: none;
+}
+popover.menu modelbutton:disabled { color: #5c5752; }
+popover.menu modelbutton accelerator { color: #79736e; margin-left: 24px; }
+popover.menu modelbutton check, popover.menu modelbutton radio { color: @A@; }
+popover.menu separator { background: #23232a; margin: 5px 8px; min-height: 1px; }
+popover.menu .title { color: #79736e; font-size: 8.5pt; letter-spacing: 1.5px; }
+
 /* question boxes (Adw.AlertDialog) in Glyde's own look: the glass of Settings, its buttons */
 dialog.alert floating-sheet > dimming { background: rgba(0, 0, 0, 0.62); }
 dialog.alert floating-sheet > sheet {

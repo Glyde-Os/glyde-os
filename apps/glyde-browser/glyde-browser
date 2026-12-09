@@ -2617,6 +2617,8 @@ class Window(Adw.ApplicationWindow):
         v.connect("decide-policy", lambda v, d, k: self.on_policy(tab, d, k))
         v.connect("create", lambda v, action: self.on_create(tab, action))
         v.connect("permission-request", lambda v, r: self.on_permission(tab, r))
+        v.connect("script-dialog", lambda v, d: self.on_script_dialog(tab, d))
+        v.connect("authenticate", lambda v, r: self.on_authenticate(tab, r))
         v.connect("web-process-terminated", lambda v, r: self.on_crash(tab))
         v.connect("close", lambda v: self.close_tab(tab))
         v.connect("enter-fullscreen", lambda v: self.page_fullscreen(tab, True))
@@ -3197,6 +3199,73 @@ class Window(Adw.ApplicationWindow):
         dlg.set_default_response("deny")
         dlg.set_close_response("deny")
         dlg.choose(self, None, lambda d, res: request.allow() if d.choose_finish(res) == "allow" else request.deny())
+        return True
+
+    def on_script_dialog(self, tab, dialog):
+        """A page's alert(), confirm(), prompt() and "leave this page?" in Glyde's question box."""
+        host = host_of(tab.view.get_uri()) or "This page"
+        kind = dialog.get_dialog_type()
+        T = WebKit.ScriptDialogType
+        if kind == T.BEFORE_UNLOAD_CONFIRM:
+            dlg = Adw.AlertDialog(heading="Leave this page?", body="What you changed on it may not be saved.")
+            dlg.add_response("stay", "Stay")
+            dlg.add_response("ok", "Leave")
+            dlg.set_response_appearance("ok", Adw.ResponseAppearance.DESTRUCTIVE)
+        else:
+            dlg = Adw.AlertDialog(heading=f"{host} says", body=dialog.get_message() or "")
+            if kind != T.ALERT:
+                dlg.add_response("stay", "Cancel")
+            dlg.add_response("ok", "OK")
+            dlg.set_response_appearance("ok", Adw.ResponseAppearance.SUGGESTED)
+        entry = None
+        if kind == T.PROMPT:
+            entry = Gtk.Entry(text=dialog.prompt_get_default_text() or "", activates_default=True)
+            dlg.set_extra_child(entry)
+        dlg.set_default_response("ok")
+        dlg.set_close_response("stay" if kind != T.ALERT else "ok")
+
+        def answered(d, res):
+            ok = d.choose_finish(res) == "ok"
+            if kind in (T.CONFIRM, T.BEFORE_UNLOAD_CONFIRM):
+                dialog.confirm_set_confirmed(ok)
+            elif kind == T.PROMPT and ok:
+                dialog.prompt_set_text(entry.get_text())
+            dialog.close()
+        dlg.choose(self, None, answered)
+        return True
+
+    def on_authenticate(self, tab, request):
+        """A site's own login (HTTP authentication) in Glyde's question box."""
+        if request.get_scheme() not in (WebKit.AuthenticationScheme.HTTP_BASIC, WebKit.AuthenticationScheme.HTTP_DIGEST,
+                                        WebKit.AuthenticationScheme.NTLM, WebKit.AuthenticationScheme.NEGOTIATE):
+            return False  # (certificates and the like: WebKit's own way)
+        host = request.get_host()
+        realm = request.get_realm()
+        body = f"“{realm}” asks you to sign in." if realm else "This site asks you to sign in."
+        if request.is_retry():
+            body = "That didn't work. " + body
+        dlg = Adw.AlertDialog(heading=f"Sign in to {host}", body=body)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        user = Gtk.Entry(placeholder_text="Username", activates_default=True)
+        word = Gtk.PasswordEntry(placeholder_text="Password", show_peek_icon=True, activates_default=True)
+        cred = request.get_proposed_credential()
+        if cred is not None and cred.get_username():
+            user.set_text(cred.get_username())
+        box.append(user)
+        box.append(word)
+        dlg.set_extra_child(box)
+        dlg.add_response("cancel", "Cancel")
+        dlg.add_response("ok", "Sign In")
+        dlg.set_response_appearance("ok", Adw.ResponseAppearance.SUGGESTED)
+        dlg.set_default_response("ok")
+        dlg.set_close_response("cancel")
+
+        def answered(d, res):
+            if d.choose_finish(res) == "ok":
+                request.authenticate(WebKit.Credential.new(user.get_text(), word.get_text(), WebKit.CredentialPersistence.FOR_SESSION))
+            else:
+                request.cancel()
+        dlg.choose(self, None, answered)
         return True
 
     def toggle_dark(self):
@@ -4791,8 +4860,40 @@ button.qtile:checked:hover { background: alpha(@A@, .15); }
 .qtile-icon { color: #6c6c76; }
 .qtile-state { font-family: Orbitron, sans-serif; font-size: 7pt; font-weight: 700; letter-spacing: 2px; color: #55555e; }
 button.qtile:checked .qtile-state, button.qtile:checked .qtile-icon { color: @A@; }
-.set-side row { border-radius: 10px; margin: 1px 6px; }
+.set-side row { border-radius: 8px; margin: 1px 8px; color: #a7a09a; }
+.set-side row:hover { background: #15151a; color: #e8e4e0; }
+.set-side row:selected, .set-side row:selected:hover { background: alpha(@A@, .14); color: #e8e4e0; box-shadow: inset 2px 0 @A@; }
 .set-side-label { font-size: 10.5pt; }
+/* the Settings window in Glyde's look, not GNOME's grey sheet */
+dialog.glyde-settings {
+  --dialog-bg-color: #0b0b0d; --view-bg-color: #0b0b0d; --window-bg-color: #0b0b0d;
+  --sidebar-bg-color: #0f0f12; --secondary-sidebar-bg-color: #0f0f12; --sidebar-border-color: #1c1c22;
+  --headerbar-bg-color: transparent; --headerbar-shade-color: transparent; --headerbar-border-color: transparent;
+  --card-bg-color: #15151a; --card-shade-color: #23232a; --popover-bg-color: #0f0f12;
+}
+dialog.glyde-settings > sheet {
+  background: #0b0b0d; border-radius: 10px;
+  box-shadow: inset 0 2px @A@, 0 0 0 1px #23232a, 0 18px 48px rgba(0, 0, 0, .7);
+}
+dialog.glyde-settings .sidebar-pane { background: #0f0f12; box-shadow: inset -1px 0 #1c1c22; }
+dialog.glyde-settings .sidebar-pane, dialog.glyde-settings .sidebar-pane .set-side { background: #0f0f12; }
+dialog.glyde-settings .content-pane, dialog.glyde-settings toolbarview, dialog.glyde-settings scrolledwindow,
+dialog.glyde-settings stack { background: transparent; }
+dialog.glyde-settings headerbar { background: transparent; box-shadow: none; min-height: 52px; }
+dialog.glyde-settings headerbar .title { font-weight: 400; font-size: 11pt; color: #e8e4e0; }
+dialog.glyde-settings .sidebar-pane headerbar .title { font-size: 10pt; font-weight: 700; color: #a7a09a; }
+dialog.glyde-settings list.boxed-list, dialog.glyde-settings .boxed-list {
+  background: #15151a; border-radius: 10px; box-shadow: inset 0 0 0 1px #23232a;
+}
+dialog.glyde-settings .boxed-list > row { background: transparent; color: #e8e4e0; }
+dialog.glyde-settings .boxed-list > row:hover { background: #1a1a20; }
+dialog.glyde-settings .boxed-list > row .subtitle, dialog.glyde-settings .dim-label { color: #8a8a94; }
+dialog.glyde-settings preferencesgroup > box > box > box > label.heading,
+dialog.glyde-settings preferencesgroup .heading { color: #79736e; font-size: 8.5pt; letter-spacing: 1.5px; font-weight: 700; }
+dialog.glyde-settings switch:checked { background: @A@; }
+dialog.glyde-settings headerbar button.close, dialog.glyde-settings windowcontrols button {
+  background: #15151a; box-shadow: inset 0 0 0 1px #23232a; color: #a7a09a;
+}
 menubutton.bm > button { padding: 2px 8px; min-height: 26px; border-radius: 8px; font-size: 9pt; }
 button.bm { padding: 2px 8px; min-height: 26px; border-radius: 8px; font-size: 9pt; }
 .bm-dot { font-family: Orbitron, sans-serif; font-size: 6.5pt; font-weight: 700; color: @A@; background: alpha(@A@, .12);

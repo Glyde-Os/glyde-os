@@ -605,7 +605,7 @@ impl Desk {
 
 /// A program that only asks something, for another one: a password, a file, yes or no.
 fn asks(w: &Window) -> bool {
-    const ASKERS: &[&str] = &["polkit", "prompter", "pinentry", "desktop-portal", "askpass", "zenity"];
+    const ASKERS: &[&str] = &["polkit", "prompter", "pinentry", "desktop-portal", "askpass", "zenity", "glyde.picker"];
     let app = crate::cockpit::window_app(w).to_lowercase();
     ASKERS.iter().any(|a| app.contains(a))
 }
