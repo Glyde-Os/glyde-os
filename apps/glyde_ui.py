@@ -49,6 +49,96 @@ window.glyde { background: #0b0b0d; }
 .lit { box-shadow: inset 0 -2px @A@; }
 """
 
+DIALOG_CSS = """
+/* question boxes (Adw.AlertDialog) in Glyde's own look: the glass of Settings, its buttons */
+dialog.alert floating-sheet > dimming { background: rgba(0, 0, 0, 0.62); }
+dialog.alert floating-sheet > sheet {
+    background: #0f0f12; color: #e8e4e0; border-radius: 10px;
+    box-shadow: inset 0 2px @A@, 0 0 0 1px #23232a, 0 18px 48px rgba(0, 0, 0, 0.7);
+}
+dialog.alert .message-area { margin: 0; padding: 26px 26px 6px 26px; }
+dialog.alert scrolledwindow.body-scrolled-window, dialog.alert scrolledwindow.body-scrolled-window > viewport { margin: 0; padding: 0; }
+dialog.alert .heading-bin label { font-size: 15pt; font-weight: 400; color: #e8e4e0; margin-bottom: 4px; }
+dialog.alert .message-area > label.body { font-size: 10.5pt; color: #a7a09a; }
+dialog.alert .message-area label, dialog.alert .heading-bin { padding-left: 0; padding-right: 0; margin-left: 0; margin-right: 0; }
+dialog.alert .response-area { padding: 14px 26px 22px 26px; border-spacing: 10px; }
+dialog.alert .response-area button {
+    min-height: 34px; padding: 0 18px; border-radius: 8px; font-weight: 400;
+    background: #15151a; color: #a7a09a; box-shadow: inset 0 0 0 1px #23232a;
+}
+dialog.alert .response-area button:hover { background: #1c1c22; color: #e8e4e0; }
+dialog.alert .response-area button:focus-visible { outline: none; box-shadow: inset 0 0 0 2px @A@; }
+dialog.alert .response-area button.suggested-action {
+    background: alpha(@A@, 0.14); color: #e8e4e0; box-shadow: inset 0 0 0 2px @A@;
+}
+dialog.alert .response-area button.destructive-action {
+    background: rgba(255, 64, 48, 0.10); color: #ff7a6e; box-shadow: inset 0 0 0 1px rgba(255, 90, 78, 0.55);
+}
+dialog.alert .response-area button.destructive-action:hover { background: rgba(255, 64, 48, 0.18); color: #ffb0a8; }
+dialog.alert entry { min-height: 34px; background: #15151a; border-radius: 8px; box-shadow: inset 0 0 0 1px #23232a; outline: none; }
+dialog.alert entry > text { background: none; box-shadow: none; }
+dialog.alert .message-area > .child { margin-left: 0; margin-right: 0; padding-left: 0; padding-right: 0; }
+dialog.alert entry:focus-within { box-shadow: inset 0 0 0 2px @A@; }
+"""
+
+
+def _left(dialog):
+    """Glyde writes from the left: the heading and the text of a question box too."""
+    def walk(w):
+        if isinstance(w, Gtk.Label) and w.get_ancestor(Gtk.Button) is None:
+            w.set_halign(Gtk.Align.FILL)
+            w.set_hexpand(True)
+            w.set_xalign(0)
+            w.set_justify(Gtk.Justification.LEFT)
+        elif w.has_css_class("message-area"):
+            w.set_halign(Gtk.Align.FILL)
+        elif w.has_css_class("child") and w.get_parent() is not None and w.get_parent().has_css_class("message-area"):
+            # what an app put in the box (a name to type): as wide as the text above it
+            w.set_halign(Gtk.Align.FILL)
+            c = w.get_first_child()
+            if c is not None:
+                c.set_halign(Gtk.Align.FILL)
+                c.set_hexpand(True)
+        if w.has_css_class("heading-bin"):
+            # its box centres the heading: as wide as the box, it starts at the left edge
+            def fit(bin_, _clock):
+                if bin_.get_width() <= 0:
+                    return True
+                c = bin_.get_first_child()
+                while c:
+                    c.set_size_request(bin_.get_width(), -1)
+                    c = c.get_next_sibling()
+                return False
+            w.add_tick_callback(fit)
+        c = w.get_first_child()
+        while c:
+            walk(c)
+            c = c.get_next_sibling()
+    walk(dialog)
+    return False
+
+
+def _glyde_dialogs():
+    """Every Adw.AlertDialog an app shows gets Glyde's look (CSS above) and left-aligned text."""
+    if getattr(Adw.AlertDialog, "_glyde", False):
+        return
+    present, choose = Adw.AlertDialog.present, Adw.AlertDialog.choose
+
+    # (after it is shown: libadwaita centres them itself while setting up)
+    def present_left(self, *a):
+        r = present(self, *a)
+        _left(self)
+        GLib.idle_add(_left, self)
+        return r
+
+    def choose_left(self, *a):
+        r = choose(self, *a)
+        _left(self)
+        GLib.idle_add(_left, self)
+        return r
+
+    Adw.AlertDialog.present, Adw.AlertDialog.choose, Adw.AlertDialog._glyde = present_left, choose_left, True
+
 
 def start(app, css=""):
     """In do_startup: dark, and Glyde's colours with the accent."""
@@ -57,7 +147,16 @@ def start(app, css=""):
     p = Gtk.CssProvider()
     p.load_from_string((BASE_CSS + css).replace("@A@", a))
     Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), p, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+    dialogs(a)
     return a
+
+
+def dialogs(accent):
+    """Question boxes (Adw.AlertDialog) in Glyde's look; start() does this, other apps call it."""
+    p = Gtk.CssProvider()
+    p.load_from_string(DIALOG_CSS.replace("@A@", accent))
+    Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), p, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+    _glyde_dialogs()
 
 
 def toast(overlay, text):
