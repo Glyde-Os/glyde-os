@@ -4,6 +4,7 @@
 #   /usr/share/wayland-sessions/glyde.desktop,
 #   /usr/share/xdg-desktop-portal/glyde-portals.conf (only read in a Glyde session),
 #   /usr/local/share/glyde/hyprlock.conf (the screen lock's look),
+#   the password window: /usr/local/bin/glyde-polkit,
 #   Glyde's own apps: /usr/local/bin/glyde-{files,notes,pictures,music,store,browser} with their
 #   /usr/local/share/applications/glyde-*.desktop, /usr/local/lib/glyde/glyde_ui.py (their shared look)
 #   and their logos, /usr/local/share/icons/hicolor/scalable/apps/os.glyde.*.svg
@@ -20,6 +21,7 @@ gone() { # take away everything installed under a name
           "$PREFIX/usr/share/xdg-desktop-portal/$1-portals.conf" \
           "$PREFIX/usr/local/share/$1/hyprlock.conf" \
           "$PREFIX/usr/local/lib/$1/glyde_ui.py"
+    rm -f "$PREFIX/usr/local/bin/$1-polkit"
     for app in files notes pictures music store browser; do
         rm -f "$PREFIX/usr/local/bin/$1-$app" "$PREFIX/usr/local/share/applications/$1-$app.desktop"
         rm -f "$PREFIX/usr/local/share/icons/hicolor/scalable/apps/os.$1.${app^}.svg"
@@ -46,6 +48,8 @@ for app in files notes pictures music store browser; do
     install -Dm644 "$SRC/apps/glyde-$app/glyde-$app.desktop" "$PREFIX/usr/local/share/applications/glyde-$app.desktop"
     install -Dm644 "$SRC/apps/icons/os.glyde.${app^}.svg" "$PREFIX/usr/local/share/icons/hicolor/scalable/apps/os.glyde.${app^}.svg"
 done
+# the password window (polkit agent) in Glyde's look; the session starts it
+install -Dm755 "$SRC/apps/glyde-polkit/glyde-polkit" "$PREFIX/usr/local/bin/glyde-polkit"
 update-desktop-database -q "$PREFIX/usr/local/share/applications" 2>/dev/null || true
 # --with-x11: also the package that lets X11-only apps (VLC...) open
 if [ "${1:-}" = --with-x11 ] && ! command -v xwayland-satellite >/dev/null; then

@@ -1,0 +1,273 @@
+#!/usr/bin/env python3
+"""Glyde's password window: the polkit agent of a Glyde session.
+
+When something needs administrator rights (an update, a disk, a setting of the whole system),
+polkit asks the session's agent for the user's password. This is that agent, in Glyde's own look
+instead of GNOME's. The password goes straight to polkit (PolkitAgent.Session); it is never
+stored or written anywhere.
+
+  glyde-polkit                 the agent for this login session (the Glyde session starts it)
+  glyde-polkit --process PID   the agent only for one process and its children (for testing)
+"""
+import os
+import pwd
+import sys
+
+sys.path[:0] = [os.path.join(os.path.dirname(os.path.realpath(__file__)), ".."), "/usr/local/lib/glyde"]
+
+import gi  # noqa: E402
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+gi.require_version("Polkit", "1.0")
+gi.require_version("PolkitAgent", "1.0")
+from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Polkit, PolkitAgent  # noqa: E402
+
+import glyde_ui as ui  # noqa: E402
+
+PATH = "/os/glyde/PolicyKit1/AuthenticationAgent"
+TRIES = 3
+
+CSS = """
+window.ask { background: transparent; }
+.ask-card {
+    background: #0f0f12; border-radius: 10px; padding: 26px;
+    box-shadow: inset 0 2px @A@, 0 0 0 1px #23232a, 0 18px 48px rgba(0, 0, 0, 0.7);
+}
+.ask-card .heading { font-size: 15pt; font-weight: 400; color: #e8e4e0; }
+.ask-card .why { font-size: 10.5pt; color: #a7a09a; }
+.ask-card .who { font-size: 10pt; color: #e8e4e0; }
+.ask-card .wrong { font-size: 10pt; color: #ff7a6e; }
+.ask-card entry { min-height: 34px; background: #15151a; border-radius: 8px; box-shadow: inset 0 0 0 1px #23232a; outline: none; }
+.ask-card entry:focus-within { box-shadow: inset 0 0 0 2px @A@; }
+.ask-card entry > text { background: none; box-shadow: none; }
+.ask-card button {
+    min-height: 34px; padding: 0 18px; border-radius: 8px; font-weight: 400;
+    background: #15151a; color: #a7a09a; box-shadow: inset 0 0 0 1px #23232a;
+}
+.ask-card button:hover { background: #1c1c22; color: #e8e4e0; }
+.ask-card button.go { background: alpha(@A@, 0.14); color: #e8e4e0; box-shadow: inset 0 0 0 2px @A@; }
+.ask-card button:disabled { opacity: 0.5; }
+"""
+
+
+def person(identity):
+    """'Anna (anna)' for a unix-user identity, else polkit's own words for it."""
+    if isinstance(identity, Polkit.UnixUser):
+        try:
+            p = pwd.getpwuid(identity.get_uid())
+            full = p.pw_gecos.split(",")[0].strip()
+            return f"{full} ({p.pw_name})" if full and full != p.pw_name else p.pw_name
+        except KeyError:
+            return str(identity.get_uid())
+    return identity.to_string()
+
+
+def choose_identity(identities):
+    """The person signed in, when polkit lets them answer; else the first it offers (root, an admin)."""
+    me = os.getuid()
+    for i in identities:
+        if isinstance(i, Polkit.UnixUser) and i.get_uid() == me:
+            return i
+    return identities[0]
+
+
+class Ask(Gtk.ApplicationWindow):
+    """One request: why, who, the password; Cancel or Unlock."""
+
+    def __init__(self, app, message, identity, cookie, done):
+        super().__init__(application=app, title="Password", resizable=False)
+        self.add_css_class("ask")
+        # no title bar: only the card, like Glyde's own boxes
+        self.set_decorated(False)
+        self.set_default_size(440, -1)
+        self.identity, self.cookie, self.done, self.session, self.tries = identity, cookie, done, None, 0
+
+        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        card.add_css_class("ask-card")
+        kicker = Gtk.Label(label="PASSWORD", xalign=0)
+        kicker.add_css_class("caps")
+        heading = Gtk.Label(label="This needs your password", xalign=0, wrap=True)
+        heading.add_css_class("heading")
+        why = Gtk.Label(label=message or "A program wants to change the system.", xalign=0, wrap=True, max_width_chars=52)
+        why.add_css_class("why")
+        who = Gtk.Label(label=person(identity), xalign=0)
+        who.add_css_class("who")
+        self.entry = Gtk.PasswordEntry(show_peek_icon=True)
+        self.entry.set_hexpand(True)
+        self.entry.connect("activate", self.on_go)
+        self.wrong = Gtk.Label(xalign=0, visible=False)
+        self.wrong.add_css_class("wrong")
+        buttons = Gtk.Box(spacing=10, homogeneous=True, margin_top=6)
+        cancel = Gtk.Button(label="Cancel")
+        cancel.connect("clicked", lambda *_: self.finish(False))
+        self.go = Gtk.Button(label="Unlock")
+        self.go.add_css_class("go")
+        self.go.connect("clicked", self.on_go)
+        buttons.append(cancel)
+        buttons.append(self.go)
+        for w in (kicker, heading, why, who, self.entry, self.wrong, buttons):
+            card.append(w)
+        self.set_child(card)
+
+        keys = Gtk.EventControllerKey()
+        keys.connect("key-pressed", lambda c, k, code, s: k == 0xff1b and (self.finish(False) or True))
+        self.add_controller(keys)
+        self.connect("close-request", lambda *_: (self.finish(False), True)[1])
+        self.start()
+
+    # ---- polkit
+    def start(self):
+        """A new try: polkit sends what to ask (normally "Password: ")."""
+        if self.session is not None:
+            self.session.cancel()
+        self.session = PolkitAgent.Session.new(self.identity, self.cookie)
+        self.session.connect("request", self.on_request)
+        self.session.connect("show-error", lambda s, text: self.say(text))
+        self.session.connect("completed", self.on_completed)
+        self.session.initiate()
+
+    def on_request(self, session, request, echo_on):
+        self.entry.set_sensitive(True)
+        self.go.set_sensitive(True)
+        self.entry.grab_focus()
+
+    def on_go(self, *_):
+        text = self.entry.get_text()
+        if not text or self.session is None:
+            return
+        self.entry.set_sensitive(False)
+        self.go.set_sensitive(False)
+        self.session.response(text)
+        self.entry.set_text("")
+
+    def on_completed(self, session, gained):
+        if gained:
+            return self.finish(True)
+        self.tries += 1
+        if self.tries >= TRIES:
+            return self.finish(False)
+        self.say("That wasn't the password. Try again.")
+        self.start()
+
+    def say(self, text):
+        self.wrong.set_label(text)
+        self.wrong.set_visible(True)
+
+    def finish(self, gained):
+        if self.done is None:
+            return False
+        done, self.done = self.done, None
+        if self.session is not None and not gained:
+            self.session.cancel()
+        self.session = None
+        self.destroy()
+        done(gained)
+        return False
+
+
+AGENT_XML = """
+<node>
+  <interface name="org.freedesktop.PolicyKit1.AuthenticationAgent">
+    <method name="BeginAuthentication">
+      <arg type="s" name="action_id" direction="in"/>
+      <arg type="s" name="message" direction="in"/>
+      <arg type="s" name="icon_name" direction="in"/>
+      <arg type="a{ss}" name="details" direction="in"/>
+      <arg type="s" name="cookie" direction="in"/>
+      <arg type="a(sa{sv})" name="identities" direction="in"/>
+    </method>
+    <method name="CancelAuthentication">
+      <arg type="s" name="cookie" direction="in"/>
+    </method>
+  </interface>
+</node>
+"""
+
+
+def identities_of(raw):
+    """polkit's (kind, details) pairs as Polkit identities; a group stands for the user signed in
+    when they belong to it."""
+    out = []
+    for kind, d in raw:
+        if kind == "unix-user" and "uid" in d:
+            out.append(Polkit.UnixUser.new(int(d["uid"])))
+        elif kind == "unix-group" and "gid" in d and int(d["gid"]) in os.getgroups():
+            out.append(Polkit.UnixUser.new(os.getuid()))
+    return out
+
+
+class Agent:
+    """polkit's AuthenticationAgent interface on the system bus (the documented D-Bus way, so no
+    library callback crosses into Python): a request opens a window; its answer is the reply."""
+
+    def __init__(self, app):
+        self.app, self.asks = app, {}
+        self.bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+        info = Gio.DBusNodeInfo.new_for_xml(AGENT_XML).interfaces[0]
+        self.bus.register_object(PATH, info, self.on_call, None, None)
+
+    def on_call(self, bus, sender, path, iface, method, params, invocation):
+        if method == "CancelAuthentication":
+            (cookie,) = params.unpack()
+            win = self.asks.pop(cookie, None)
+            if win is not None:
+                win.finish(False)
+            return invocation.return_value(None)
+        action_id, message, icon, details, cookie, raw = params.unpack()
+        people = identities_of(raw)
+        if not people:
+            return invocation.return_dbus_error("org.freedesktop.PolicyKit1.Error.Failed", "nobody here can answer this")
+
+        def done(gained):
+            self.asks.pop(cookie, None)
+            if gained:
+                invocation.return_value(None)
+            else:
+                invocation.return_dbus_error("org.freedesktop.PolicyKit1.Error.Cancelled", "cancelled")
+
+        win = Ask(self.app, message, choose_identity(people), cookie, done)
+        self.asks[cookie] = win
+        win.present()
+
+    def register(self, subject):
+        authority = Polkit.Authority.get_sync(None)
+        authority.register_authentication_agent_sync(subject, os.environ.get("LANG", "en_US.UTF-8"), PATH, None)
+
+
+class App(Adw.Application):
+    def __init__(self, process):
+        super().__init__(application_id="os.glyde.Polkit", flags=Gio.ApplicationFlags.NON_UNIQUE)
+        self.process = process
+
+    def do_startup(self):
+        Adw.Application.do_startup(self)
+        a = ui.start(self)
+        p = Gtk.CssProvider()
+        p.load_from_string(CSS.replace("@A@", a))
+        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), p, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
+        self.hold()
+        if self.process:
+            subject = Polkit.UnixProcess.new_for_owner(self.process, 0, os.getuid())
+        else:
+            subject = Polkit.UnixSession.new_for_process_sync(os.getpid(), None)
+        if subject is None:
+            print("glyde-polkit: not in a login session", file=sys.stderr)
+            return self.quit()
+        self.agent = Agent(self)
+        # SIGUSR1: every open request is cancelled, as if Cancel was pressed (scripts, tests)
+        GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, 10, lambda: [w.finish(False) for w in list(self.agent.asks.values())] or True)
+        try:
+            self.agent.register(subject)
+        except GLib.Error as e:
+            # another agent already answers for this session (polkit-gnome, say): leave it be
+            print(f"glyde-polkit: {e.message}", file=sys.stderr)
+            return self.quit()
+
+    def do_activate(self):
+        pass
+
+
+if __name__ == "__main__":
+    process = int(sys.argv[2]) if len(sys.argv) > 2 and sys.argv[1] == "--process" else 0
+    sys.exit(App(process).run([sys.argv[0]]))

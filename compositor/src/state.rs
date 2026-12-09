@@ -550,7 +550,9 @@ impl Desk {
     /// As the session: a password agent (for "this needs your password" prompts) and the
     /// commands in ~/.config/glyde/autostart, one per line (# comments).
     pub fn autostart(&self) {
+        // Glyde's own first (its look); the others only where it isn't installed
         const AGENTS: &[&str] = &[
+            "/usr/local/bin/glyde-polkit",
             "/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1",
             "/usr/lib/polkit-kde-authentication-agent-1",
             "/usr/libexec/polkit-mate-authentication-agent-1",
