@@ -20,9 +20,11 @@ third-party cookies are off, tracking prevention is on, ads and trackers are blo
 pop-ups only open from a click, and every permission is asked with "Don't Allow" as the default.
 """
 import base64
+import csv
 import glob
 import hashlib
 import html
+import io
 import json
 import os
 import re
@@ -47,7 +49,8 @@ gi.require_version("WebKit", "6.0")
 gi.require_version("JavaScriptCore", "6.0")
 gi.require_version("Graphene", "1.0")
 gi.require_version("GdkPixbuf", "2.0")
-from gi.repository import Adw, Gdk, GdkPixbuf, Gio, GLib, Graphene, Gtk, JavaScriptCore, Pango, WebKit  # noqa: E402
+gi.require_version("Secret", "1")
+from gi.repository import Adw, Gdk, GdkPixbuf, Gio, GLib, Graphene, Gtk, JavaScriptCore, Pango, Secret, WebKit  # noqa: E402
 
 APP_ID = "os.glyde.Browser"
 VERSION = "0.3"
@@ -62,7 +65,7 @@ ZOOM_CHOICES = [0.8, 0.9, 1.0, 1.1, 1.25, 1.33, 1.5]
 DEFAULTS = {"search": "duckduckgo", "home": "", "restore": True, "shields": True, "cookies": True, "itp": True,
             "zoom": 1.0, "downloads": "", "axel": True, "bookmarks_bar": True,
             "home_button": True, "https_only": True, "fingerprint": True, "cookie_popups": True, "clear_on_close": False,
-            "dark_pages": True}
+            "dark_pages": True, "passwords": True}
 PREFS = dict(DEFAULTS)  # the person's settings, read from settings.json at start
 
 
@@ -2083,6 +2086,289 @@ class Store:
         return n
 
 
+# ---------------------------------------------------------------------- passwords
+# Kept in the desktop's own keyring (Secret Service), encrypted, never in a file of the browser's. The page side runs
+# in a script world of its own: the page's scripts can't see it, call it, or hear what it says to Glyde.
+PW_WORLD = "glyde-pass"
+PW_COMMON = r"""
+  const shown = e => e.isConnected && !e.disabled && !e.readOnly && e.getClientRects().length > 0
+    && getComputedStyle(e).visibility !== 'hidden';
+  const USERISH = /user|e-?mail|login|account|tunnus|käyttäjä|kasutaja|sähköposti/i;
+  const isText = e => e instanceof HTMLInputElement && /^(email|text|tel)$/.test(e.type);
+  const isUser = e => isText(e) && (e.type === 'email' || /\b(username|email|webauthn)\b/.test(e.autocomplete)
+    || USERISH.test(e.name + ' ' + e.id + ' ' + e.placeholder + ' ' + (e.getAttribute('aria-label') || '')));
+  const isNew = e => /\bnew-password\b/.test(e.autocomplete);
+  // the name that goes with a password: the nearest fitting field before it
+  const userFor = p => {
+    const c = [...(p.form || p.getRootNode()).querySelectorAll('input')]
+      .filter(e => isText(e) && shown(e) && (p.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_PRECEDING));
+    return c.find(e => /\b(username|email)\b/.test(e.autocomplete)) || c.filter(isUser).pop() || c.pop() || null; };
+"""
+PW_SCRIPT = r"""
+(() => {
+  if (window.__glydePass) return; window.__glydePass = 1;
+""" + PW_COMMON + r"""
+  const say = m => { try { m.o = location.origin; webkit.messageHandlers.glydepass.postMessage(JSON.stringify(m)); } catch (e) {} };
+  const roots = new Set([document]);
+  const pws = () => [...roots].flatMap(r => [...r.querySelectorAll('input[type=password]')]).filter(shown);
+  let last = null, user = '', state = '', card = false;
+  // which of a form's password fields is the one worth keeping
+  const pick = t => {
+    const g = [...(t.form || t.getRootNode()).querySelectorAll('input[type=password]')].filter(shown);
+    if (!g.includes(t)) g.push(t);
+    let el = g.find(isNew), n = !!el;
+    if (!el && g.length >= 3) { el = g[1]; n = true; }
+    else if (!el && g.length === 2) { n = true; el = g[0].value === g[1].value ? g[0] : g[1]; }
+    el = el || t;
+    const u = userFor(g[0]);
+    return {el, v: el.value, n, u: (u && u.value.trim()) || user}; };
+  const page = () => { const now = pws().length ? '1' : '0'; if (now !== state) { state = now; say({k: 'page', has: now === '1'}); } };
+  let polling = 0;
+  const watch = () => { clearInterval(polling); let i = 0; polling = setInterval(() => { page(); if (++i > 40) clearInterval(polling); }, 500); };
+  const send = () => {
+    if (!last || !last.v) return;
+    const v = last.el.isConnected && last.el.value ? pick(last.el) : last;
+    say({k: 'sub', u: v.u || '', p: v.v, n: v.n}); watch(); };
+  const focus = t => {
+    if (!(t instanceof HTMLInputElement) || !(t.type === 'password' || isUser(t)) || !shown(t)) return;
+    roots.add(t.getRootNode()); page();
+    const r = t.getBoundingClientRect(); card = true;
+    const n = t.type === 'password' && (isNew(t) || pws().length > 1);
+    say({k: 'focus', x: r.left, y: r.top, w: r.width, h: r.height, n}); };
+  const hide = () => { if (card) { card = false; say({k: 'blur'}); } };
+  const on = (n, f) => document.addEventListener(n, f, {capture: true, passive: true});
+  on('focusin', e => focus(e.composedPath()[0]));
+  on('focusout', hide); on('scroll', hide);
+  on('pointerdown', e => { const t = e.composedPath()[0]; if (t === (t.getRootNode && t.getRootNode().activeElement)) focus(t); });
+  on('input', e => {
+    const t = e.composedPath()[0]; if (!(t instanceof HTMLInputElement)) return;
+    if (e.isTrusted) hide();
+    if (t.type === 'password' || (last && t === last.el)) last = pick(t);
+    else if (isUser(t)) user = t.value.trim(); });
+  on('change', e => { const t = e.composedPath()[0]; if (isUser(t) && t.value) { user = t.value.trim(); say({k: 'user', u: user}); } });
+  on('submit', send);
+  on('keydown', e => { if (e.key === 'Enter' && last && e.composedPath()[0] === last.el) send(); });
+  on('click', e => {
+    if (!e.isTrusted || !last || !last.v) return;
+    const b = e.composedPath().find(x => x instanceof Element && x.matches('button, [role=button], input[type=submit], input[type=button]'));
+    if (!b || (last.el.form && !last.el.form.contains(b))) return;
+    if (/show|hide|reveal|eye|toggle|näytä|piilota|näita|peida/i.test((b.getAttribute('aria-label') || '') + ' ' + (b.title || '') + ' ' + b.id + ' ' + (b.getAttribute('class') || ''))) return;
+    send(); });
+  setTimeout(() => { const a = document.activeElement; page(); if (a) focus(a); }, 500);
+  setTimeout(page, 1800); setTimeout(page, 4500);
+})();
+"""
+# put a name and password in, if this is still the site they belong to
+PW_FILL = PW_COMMON + r"""
+  if (location.origin !== o) return 'elsewhere';
+  const roots = [document];
+  for (let i = 0; i < roots.length; i++) for (const e of roots[i].querySelectorAll('*')) if (e.shadowRoot) roots.push(e.shadowRoot);
+  const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+  const put = (e, v) => { set.call(e, v);
+    e.dispatchEvent(new InputEvent('input', {bubbles: true, composed: true, inputType: 'insertReplacementText'}));
+    e.dispatchEvent(new Event('change', {bubbles: true})); };
+  const pw = roots.flatMap(r => [...r.querySelectorAll('input[type=password]')]).filter(shown);
+  if (fresh) {
+    let t = pw.filter(isNew);
+    if (!t.length) t = pw.length >= 3 ? pw.slice(1, 3) : pw;
+    t.forEach(e => put(e, p)); return 'ok ' + t.length; }
+  const p1 = pw.find(e => e === e.getRootNode().activeElement && !isNew(e)) || pw.find(e => !isNew(e)) || pw[0];
+  const name = p1 ? userFor(p1) : roots.flatMap(r => [...r.querySelectorAll('input')]).find(e => isUser(e) && shown(e));
+  if (name && u) put(name, u);
+  if (p1) put(p1, p);
+  return 'ok ' + (p1 ? 1 : 0);
+"""
+
+
+def pw_origin(uri):
+    """The site a password belongs to ("https://host[:port]"), or "" where Glyde won't handle passwords:
+    plain http out on the internet can be read and changed on the way. At home (the router, a NAS) http is let be."""
+    try:
+        u = urlparse(uri or "")
+        host, port = (u.hostname or "").lower(), u.port
+    except ValueError:
+        return ""
+    if not host or not (u.scheme == "https" or (u.scheme == "http" and is_lan(host))):
+        return ""
+    if ":" in host:
+        host = f"[{host}]"
+    return f"{u.scheme}://{host}" + (f":{port}" if port and port != {"https": 443, "http": 80}[u.scheme] else "")
+
+
+def same_site(a, b):
+    """The same origin; www. or not makes no difference. Nothing looser: evil.site.com must not get site.com's."""
+    return bool(a) and a.replace("://www.", "://", 1) == b.replace("://www.", "://", 1)
+
+
+def strong_password(n=20):
+    """Letters, digits and signs most sites accept, without the ones that look alike."""
+    sets = ["abcdefghijkmnopqrstuvwxyz", "ABCDEFGHJKLMNPQRSTUVWXYZ", "23456789", "-_.!@#*+="]
+    while True:
+        p = "".join(secrets.choice("".join(sets)) for _ in range(n))
+        if all(any(c in s for c in p) for s in sets):
+            return p
+
+
+class Vault:
+    """The saved passwords: names and sites are listed here, the secrets stay in the keyring until one is needed."""
+
+    def __init__(self, app):
+        self.app, self.items, self.waiting, self.error = app, None, None, ""
+        # a test profile's passwords are its own
+        self.mine = {"application": APP_ID, "profile": os.environ.get("GLYDE_BROWSER_DATA", "main")}
+        S = Secret.SchemaAttributeType.STRING
+        self.schema = Secret.Schema.new(APP_ID + ".Password", Secret.SchemaFlags.NONE,
+                                        {"application": S, "profile": S, "origin": S, "username": S})
+
+    def ready(self, fn):
+        """fn(ok) once the list is here; the desktop asks for the keyring's password if it's locked."""
+        if self.items is not None:
+            fn(True)
+            return
+        if self.waiting is not None:
+            self.waiting.append(fn)
+            return
+        self.waiting = [fn]
+
+        def found(src, res):
+            try:
+                got = Secret.password_search_finish(res)
+                self.items, self.error = [], ""
+                for r in got:
+                    a = r.get_attributes()
+                    if a.get("origin"):
+                        self.items.append({"o": a["origin"], "u": a.get("username", ""), "r": r, "t": r.get_modified()})
+                self.items.sort(key=lambda i: (host_of(i["o"]).removeprefix("www."), i["u"].lower()))
+            except GLib.Error as e:
+                self.items, self.error = None, e.message
+            fns, self.waiting = self.waiting, None
+            for f in fns:
+                f(self.items is not None)
+        Secret.password_search(self.schema, self.mine, Secret.SearchFlags.ALL | Secret.SearchFlags.UNLOCK, None, found)
+
+    def site(self, origin):
+        return [i for i in self.items or [] if same_site(i["o"], origin)]
+
+    def secret(self, item, fn):
+        def got(r, res):
+            try:
+                v = r.retrieve_secret_finish(res)
+                fn(v.get_text() if v else None)
+            except GLib.Error:
+                fn(None)
+        item["r"].retrieve_secret(None, got)
+
+    def secrets_of(self, items, fn):
+        """fn([(item, password)]) for many, one after another."""
+        out, todo = [], list(items)
+
+        def step():
+            if not todo:
+                fn(out)
+                return
+            i = todo.pop(0)
+            self.secret(i, lambda p: (out.append((i, p)), step()))
+        step()
+
+    def reload(self, fn=None):
+        self.items = None
+        self.ready(fn or (lambda ok: None))
+
+    def save_many(self, logins, fn):
+        """[(origin, name, password)] -> fn(how many were stored)"""
+        todo, count = list(logins), [0]
+
+        def step():
+            if not todo:
+                self.reload(lambda ok: fn(count[0]))
+                return
+            o, u, p = todo.pop(0)
+
+            def done(src, res):
+                try:
+                    count[0] += bool(Secret.password_store_finish(res))
+                except GLib.Error as e:
+                    self.error = e.message
+                step()
+            Secret.password_store(self.schema, {**self.mine, "origin": o, "username": u}, Secret.COLLECTION_DEFAULT,
+                                  f"{host_of(o)} — {u}" if u else host_of(o), p, None, done)
+        step()
+
+    def remove(self, item, fn):
+        def done(src, res):
+            try:
+                ok = Secret.password_clear_finish(res)
+            except GLib.Error:
+                ok = False
+            self.reload(lambda x: fn(ok))
+        Secret.password_clear(self.schema, {**self.mine, "origin": item["o"], "username": item["u"]}, None, done)
+
+
+def gpg_run(args, data, phrase):
+    """gpg with a key folder of its own that is gone afterwards; the passphrase goes through a pipe, so it never
+    shows in the list of running programs, and nothing unencrypted touches the disk."""
+    home = tempfile.mkdtemp(prefix="glyde-gpg-", dir=os.environ.get("XDG_RUNTIME_DIR") or None)
+    r, w = os.pipe()
+    try:
+        os.write(w, phrase.encode() + b"\n")
+        os.close(w)
+        p = subprocess.run(["gpg", "--homedir", home, "--batch", "--no-tty", "--quiet", "--no-symkey-cache", "--pinentry-mode",
+                            "loopback", "--passphrase-fd", str(r), *args], input=data, capture_output=True, pass_fds=(r,), timeout=60)
+        return p.stdout if p.returncode == 0 else None
+    except (OSError, subprocess.SubprocessError):
+        return None
+    finally:
+        os.close(r)
+        subprocess.run(["gpgconf", "--homedir", home, "--kill", "all"], capture_output=True)
+        shutil.rmtree(home, ignore_errors=True)
+
+
+def backup_seal(logins, phrase):
+    data = json.dumps({"format": "glyde-passwords", "version": 1, "logins": [
+        {"origin": o, "username": u, "password": p} for o, u, p in logins]}).encode()
+    out = gpg_run(["--symmetric", "--cipher-algo", "AES256", "--s2k-digest-algo", "SHA512", "--s2k-count", "65011712"], data, phrase)
+    # a backup that can't be opened is worse than none: open it again before saying it worked
+    return out if out and gpg_run(["--decrypt"], out, phrase) == data else None
+
+
+def backup_open(blob, phrase):
+    data = gpg_run(["--decrypt"], blob, phrase)
+    try:
+        d = json.loads(data)
+        if d["format"] != "glyde-passwords":
+            return None
+        return clean_logins((x["origin"], x["username"], x["password"]) for x in d["logins"])[0]
+    except (TypeError, ValueError, KeyError):
+        return None
+
+
+def clean_logins(rows):
+    """(site, name, password) rows from a file -> ([(origin, name, password)], how many couldn't be used)"""
+    out, bad = {}, 0
+    for url, u, p in rows:
+        url, u, p = (url or "").strip(), (u or "").strip(), p or ""
+        if "://" not in url:
+            url = "https://" + url
+        o = pw_origin(url) or (pw_origin("https://" + url[7:]) if url.startswith("http://") else "")
+        if o and p:
+            out[(o, u)] = p
+        else:
+            bad += 1
+    return [(o, u, p) for (o, u), p in out.items()], bad
+
+
+def csv_logins(text):
+    """Firefox, Chrome, Brave, Edge, Safari, Bitwarden and KeePassXC all export a CSV, each with its own headings."""
+    rows = csv.DictReader(io.StringIO(text))
+    heads = {(h or "").strip().lower(): h for h in rows.fieldnames or []}
+    col = lambda *names: next((heads[n] for n in names if n in heads), None)  # noqa: E731
+    url, user, word = (col("url", "login_uri", "website", "origin"), col("username", "login_username", "user name", "user", "email"),
+                       col("password", "login_password"))
+    if not url or not word:
+        return None, 0
+    return clean_logins((r.get(url), r.get(user) if user else "", r.get(word)) for r in rows if any(r.values()))
+
+
 class Tab:
     """One open page."""
 
@@ -2098,6 +2384,12 @@ class Tab:
         self.ucm.connect("script-message-with-reply-received::glydeext", lambda m, v, rep: app.on_ext_message(self, v, rep))
         self.priv_objs, self.ext_objs, self.cos_objs, self.shield_host = [], [], [], None
         self.ucm.add_script(app.pick_listen)
+        self.ucm.add_script(app.pass_script)
+        self.ucm.register_script_message_handler("glydepass", PW_WORLD)
+        self.ucm.connect("script-message-received::glydepass", self.on_pass)
+        self.pw_doc = ""  # the site on show, as passwords know it
+        self.pw_form = False  # it has a password field
+        self.pw_user = self.pw_sub = self.pw_offer = None  # a name typed a page ago; what was just sent; what to ask about
         self.dark = self.dark_forced = False  # dark mode is on for what's loaded
         self.native_base = False  # the dark base for sites that are dark on their own
         self.ucm.add_script(app.dark_detect)
@@ -2160,6 +2452,44 @@ class Tab:
         elif m.get("k") == "w":
             self.ms, self.reqs = int(m.get("ms", 0)), int(m.get("n", 0))
             self.win.update_gauges(self)
+
+    def on_pass(self, ucm, value):
+        """News from the page about signing in. Only believed for the site that is really on show."""
+        try:
+            m = json.loads(value.to_string())
+        except (ValueError, TypeError):
+            return
+        o = self.pw_doc
+        if not isinstance(m, dict) or not o or m.get("o") != o:
+            return
+        win, now, k = self.win, time.monotonic(), m.get("k")
+        if self.pw_sub and now - self.pw_sub["t"] > 90:
+            self.pw_sub = None
+        if k == "focus":
+            win.show_fill(self, m)
+        elif k == "blur":
+            win.hide_fill(150)
+        elif k == "user":
+            self.pw_user = (o, str(m.get("u", ""))[:256], now)
+        elif k == "sub":
+            word = m.get("p")
+            if win.private or not PREFS["passwords"] or o in win.app.never_pass or not isinstance(word, str) or not 0 < len(word) <= 512:
+                return
+            name = str(m.get("u") or "")[:256]
+            if not name and self.pw_user and self.pw_user[0] == o and now - self.pw_user[2] < 300:
+                name = self.pw_user[1]
+            self.pw_sub = {"o": o, "u": name, "p": word, "new": bool(m.get("n")), "nav": False, "t": now}
+        elif k == "page":
+            self.pw_form = bool(m.get("has"))
+            win.update_key(self)
+            sub = self.pw_sub
+            if not sub:
+                return
+            if not self.pw_form or (sub["new"] and sub["nav"]):
+                self.pw_sub = None
+                win.consider_saving(self, sub)
+            elif sub["nav"] and sub["o"] == o:
+                self.pw_sub = None  # asked for the password again: it was wrong
 
     def apply_dark(self, uri=None, early=False):
         """Dark mode for what's loading. Early (the load has only started, the old page still shows) it may
@@ -2257,6 +2587,7 @@ def watch_revealer(rev):
 QUICK = [  # Settings' first page: the switches people come for, as big tiles
     ("shields", "security-high-symbolic", "Block ads and trackers", "Pages load faster, with nothing following you"),
     ("cookie_popups", "dialog-information-symbolic", "Hide cookie banners", "Says no for you, or clears the banner away"),
+    ("passwords", "dialog-password-symbolic", "Remember passwords", "Kept encrypted, offered when you sign in"),
     ("dark_pages", "weather-clear-night-symbolic", "Dark pages", "Light sites turn dark; the moon changes one site"),
     ("clear_on_close", "user-trash-symbolic", "Forget everything on close", "History, cookies and open pages wiped when you quit"),
     ("fingerprint", "view-conceal-symbolic", "Stop fingerprinting", "Sites can't recognise this computer"),
@@ -2264,6 +2595,11 @@ QUICK = [  # Settings' first page: the switches people come for, as big tiles
     ("restore", "view-refresh-symbolic", "Reopen last pages", "Start where you left off"),
     ("axel", "user-available-symbolic", "AXEL", "Ask about the page you're on (Ctrl+J)"),
 ]
+
+
+def clear(box):
+    while (c := box.get_first_child()) is not None:
+        box.remove(c)
 
 
 class SettingsShell:
@@ -2285,7 +2621,11 @@ class SettingsShell:
         self.split = Adw.NavigationSplitView(sidebar=Adw.NavigationPage(title="Settings", child=side_view),
                                              content=Adw.NavigationPage(title="Settings", child=main_view),
                                              min_sidebar_width=210, max_sidebar_width=250, sidebar_width_fraction=0.25)
-        self.d.set_child(self.split)
+        # messages show on the Settings window while it's up, not dimmed behind it
+        self.toasts, behind = Adw.ToastOverlay(child=self.split), parent.toasts
+        self.d.set_child(self.toasts)
+        parent.toasts = self.toasts
+        self.d.connect("closed", lambda d: setattr(parent, "toasts", behind) if parent.toasts is self.toasts else None)
         bp = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-width: 620sp"))
         bp.add_setter(self.split, "collapsed", True)
         self.d.add_breakpoint(bp)
@@ -2371,6 +2711,7 @@ class Window(Adw.ApplicationWindow):
         root.add_overlay(self.build_trips())
         root.add_overlay(self.build_bookmarks_panel())
         root.add_overlay(self.suggest)
+        self.build_pass_cards()
         root.add_overlay(self.build_mirrors())
 
         # the light under the address bar: sweeps while loading, amber when something is blocked
@@ -2422,7 +2763,7 @@ class Window(Adw.ApplicationWindow):
         self.home = button("go-home-symbolic", "Home (Alt+Home)", self.go_home)
         self.home.set_visible(PREFS["home_button"])
 
-        self.url = Gtk.Entry(hexpand=True, placeholder_text="Where to?", css_classes=["address"])
+        self.url = Gtk.Entry(hexpand=True, width_chars=14, max_width_chars=14, placeholder_text="Where to?", css_classes=["address"])
         self.url.connect("changed", lambda e: self.update_suggestions())
         self.url.connect("icon-press", lambda e, pos: pos == Gtk.EntryIconPosition.SECONDARY and self.star())
         fc = Gtk.EventControllerFocus()
@@ -2448,7 +2789,11 @@ class Window(Adw.ApplicationWindow):
         self.g_stats = Gtk.Box(spacing=2)  # load time and file count: they step aside when the window is narrow
         self.g_stats.append(self.g_time)
         self.g_stats.append(self.g_req)
-        for w in (self.g_priv, self.g_zoom, self.g_stats, self.g_shield, self.g_dark):
+        key_pop = Gtk.Popover()
+        key_pop.connect("show", self.fill_key_popover)
+        self.g_key = Gtk.MenuButton(icon_name="dialog-password-symbolic", css_classes=["flat", "gauge", "moon"], popover=key_pop,
+                                    tooltip_text="Passwords for this site", visible=False)
+        for w in (self.g_priv, self.g_zoom, self.g_stats, self.g_shield, self.g_key, self.g_dark):
             gauges.append(w)
 
         self.axel_btn = Gtk.Button(label="AXEL", css_classes=["flat", "axel-btn"], tooltip_text="Ask AXEL about this page (Ctrl+J)",
@@ -2677,6 +3022,9 @@ class Window(Adw.ApplicationWindow):
             self.hide_find()
         self.active = tab
         self.mark_active_pill()
+        self.hide_fill()
+        self.update_key(tab)
+        self.show_offer()
         for seat, t in ((self.seat_d, self.driver), (self.seat_p, self.passenger)):
             (seat.add_css_class if t is tab else seat.remove_css_class)("seat-active")
         self.update_chrome()
@@ -2692,6 +3040,8 @@ class Window(Adw.ApplicationWindow):
         self.tabs.remove(tab)
         self.stack.remove(tab.view)
         tab.ucm.unregister_script_message_handler("glyde", None)
+        tab.ucm.unregister_script_message_handler("glydepass", PW_WORLD)
+        tab.pw_sub = tab.pw_offer = None
         if not self.tabs:
             self.close()
             return
@@ -3043,6 +3393,11 @@ class Window(Adw.ApplicationWindow):
             if tab.shield_host != host_of(uri):
                 tab.apply_shields(host_of(uri))
             tab.apply_dark(uri)
+            tab.pw_doc, tab.pw_form = pw_origin(uri), False
+            if tab.pw_sub:
+                tab.pw_sub["nav"] = True
+            self.hide_fill()
+            self.update_key(tab)
             if (uri or "").startswith("https://"):
                 tab.asked_http = None  # the secure version answered
             if not self.private:
@@ -3473,6 +3828,8 @@ class Window(Adw.ApplicationWindow):
                                               max_content_width=640, min_content_width=0)
         # (as wide as its pages, up to 640: + and the mirrors sit right after the last page, not
         # across a gap by the address bar)
+        # when the room changes (a title arrives, a gauge appears) the page you're on stays in view
+        self.pill_scroll.get_hadjustment().connect("changed", lambda a: GLib.idle_add(self.active_in_view))
         # the wheel walks along the strip when it doesn't fit
         wheel = Gtk.EventControllerScroll(flags=Gtk.EventControllerScrollFlags.BOTH_AXES)
         wheel.connect("scroll", self.on_strip_wheel)
@@ -3512,12 +3869,11 @@ class Window(Adw.ApplicationWindow):
 
     def make_pill(self, tab):
         box = Gtk.Box(spacing=7, css_classes=["pill"], tooltip_text=tab.title(), valign=Gtk.Align.CENTER)
-        box.set_tooltip_text(tab.title() + "\nMiddle-click to close")
         icon = Gtk.Box()
         label = Gtk.Label(label=tab.title(), ellipsize=Pango.EllipsizeMode.END, max_width_chars=11, width_chars=11,
                           xalign=0, css_classes=["pill-title"])
         x = Gtk.Button(icon_name="window-close-symbolic", css_classes=["flat", "circular", "pill-x"],
-                       tooltip_text="Close (Ctrl+W)", valign=Gtk.Align.CENTER)
+                       tooltip_text="Close", valign=Gtk.Align.CENTER)
         x.connect("clicked", lambda b: self.close_tab(tab))
         box.append(icon)
         box.append(label)
@@ -3558,7 +3914,7 @@ class Window(Adw.ApplicationWindow):
             return
         t = tab.title()
         pill["label"].set_label(t)
-        pill["box"].set_tooltip_text(t + "\nMiddle-click to close")
+        pill["box"].set_tooltip_text(t)
         self.fill_pill_icon(tab, pill)
 
     def mark_active_pill(self):
@@ -3567,11 +3923,14 @@ class Window(Adw.ApplicationWindow):
             n = 13 if tab is self.active else 6  # the page you're on gets its name; the others stay small
             pill["label"].set_width_chars(n)
             pill["label"].set_max_width_chars(n)
-            pill["x"].set_visible(tab is self.active)  # a small page is closed with a middle click
             (pill["box"].add_css_class if tab is self.passenger else pill["box"].remove_css_class)("seated")
         pill = getattr(self, "pills", {}).get(self.active)
         if pill:  # keep the page you're on in view
             GLib.idle_add(self.pill_in_view, pill["box"])
+
+    def active_in_view(self):
+        pill = self.pills.get(self.active)
+        return self.pill_in_view(pill["box"]) if pill else False
 
     def pill_in_view(self, box):
         ok, pt = box.compute_point(self.pill_box, Graphene.Point())
@@ -3589,8 +3948,48 @@ class Window(Adw.ApplicationWindow):
         if n == 2:
             g.set_state(Gtk.EventSequenceState.CLAIMED)
             self.close_tab(tab)
+        elif n == 3:
+            g.set_state(Gtk.EventSequenceState.CLAIMED)
+            self.pill_menu(tab)
         elif n == 1:
             self.show_tab(tab)
+
+    def pill_menu(self, tab):
+        """Right click on a page: close it, or the ones around it."""
+        pill = self.pills.get(tab)
+        if not pill:
+            return
+        i, last = self.tabs.index(tab), len(self.tabs) - 1
+        group, menu = Gio.SimpleActionGroup(), Gio.Menu()
+
+        def item(section, label, name, fn, on=True):
+            a = Gio.SimpleAction.new(name, None)
+            a.set_enabled(on)
+            a.connect("activate", lambda *x: GLib.idle_add(lambda: fn() and False))
+            group.add_action(a)
+            section.append(label, "pill." + name)
+
+        def close_all(tabs, keep):
+            self.show_tab(keep)
+            for t in tabs:
+                self.close_tab(t)
+        one, many, back = Gio.Menu(), Gio.Menu(), Gio.Menu()
+        item(one, "Close", "close", lambda: self.close_tab(tab))
+        item(many, "Close Other Tabs", "others", lambda: close_all([t for t in self.tabs if t is not tab], tab), last > 0)
+        item(many, "Close Tabs to the Right", "right", lambda: close_all(self.tabs[self.tabs.index(tab) + 1:], tab), i < last)
+        item(back, "Reopen Closed Tab", "reopen", self.reopen_closed, bool(self.closed))
+        for m in (one, many, back):
+            menu.append_section(None, m)
+        pop = Gtk.PopoverMenu.new_from_model(menu)
+        pop.insert_action_group("pill", group)
+        pop.set_parent(self.strip)
+        ok, r = pill["box"].compute_bounds(self.strip)
+        if ok:
+            rect = Gdk.Rectangle()
+            rect.x, rect.y, rect.width, rect.height = int(r.get_x()), int(r.get_y()), int(r.get_width()), int(r.get_height())
+            pop.set_pointing_to(rect)
+        pop.connect("closed", lambda p: GLib.timeout_add(400, lambda: p.unparent() or False))
+        pop.popup()
 
     def drop_pill(self, val, onto):
         tab = next((t for t in self.tabs if str(id(t)) == val), None)
@@ -4409,6 +4808,489 @@ class Window(Adw.ApplicationWindow):
             ui.toast(self.toasts, f"Saved {len(bms)} bookmarks to {file.get_basename()}")
         fd.save(self, None, done)
 
+    # ================================================================ passwords
+    def build_pass_cards(self):
+        # none of these take the keyboard: the field in the page keeps it
+        self.fill_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, css_classes=["passcard"], halign=Gtk.Align.START,
+                                 valign=Gtk.Align.START, visible=False)
+        self.save_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, css_classes=["passcard", "ask"], halign=Gtk.Align.END,
+                                 valign=Gtk.Align.START, margin_top=10, margin_end=14, visible=False)
+        self.fill_timer = 0
+        self.fill_quiet = 0.0
+        self.root.add_overlay(self.fill_card)
+        self.root.add_overlay(self.save_card)
+
+    def pass_row(self, icon, title, text, fn):
+        b = Gtk.Button(css_classes=["flat", "passrow"], focusable=False, focus_on_click=False)
+        box = Gtk.Box(spacing=10)
+        box.append(Gtk.Image(icon_name=icon))
+        col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        col.append(Gtk.Label(label=title, xalign=0, ellipsize=Pango.EllipsizeMode.END, max_width_chars=32, css_classes=["passname"]))
+        col.append(Gtk.Label(label=text, xalign=0, css_classes=["passnote"]))
+        box.append(col)
+        b.set_child(box)
+        b.connect("clicked", lambda *a: fn())
+        return b
+
+    def pass_rows(self, tab, fresh, after):
+        o = tab.pw_doc
+        rows = [self.pass_row("dialog-password-symbolic", i["u"] or "(no name)", "Fill in " + host_of(i["o"]),
+                              lambda i=i: (after(), self.fill_login(tab, o, i))) for i in self.app.vault.site(o)[:8]]
+        if fresh:
+            rows.append(self.pass_row("view-refresh-symbolic", "Use a strong password", "Made up for you, saved when you sign up",
+                                      lambda: (after(), self.fill_fresh(tab, o))))
+        return rows
+
+    def show_fill(self, tab, m):
+        """You're in a sign-in field: offer what is saved for this site, right under it."""
+        if tab is not self.active or time.monotonic() < self.fill_quiet:
+            return
+        o = tab.pw_doc
+
+        def listed(ok):
+            if tab is not self.active or tab.pw_doc != o:
+                return
+            clear(self.fill_card)
+            rows = self.pass_rows(tab, bool(m.get("n")) and not self.private, self.hide_fill)
+            if not rows:
+                self.hide_fill()
+                return
+            for r in rows:
+                self.fill_card.append(r)
+            try:
+                x, y, h = float(m["x"]), float(m["y"]), float(m["h"])
+            except (KeyError, TypeError, ValueError):
+                return
+            got, pt = tab.view.compute_point(self.root, Graphene.Point())
+            z, tall = tab.view.get_zoom_level(), 54 * len(rows) + 14
+            px, top = (pt.x if got else 0) + x * z, (pt.y if got else 0) + y * z
+            py = top + h * z + 6
+            if py + tall > self.root.get_height() and top - tall - 6 > 0:
+                py = top - tall - 6
+            self.fill_card.set_margin_start(int(max(6, min(px, self.root.get_width() - 320))))
+            self.fill_card.set_margin_top(int(max(6, min(py, self.root.get_height() - 60))))
+            if self.fill_timer:
+                GLib.source_remove(self.fill_timer)
+                self.fill_timer = 0
+            self.fill_card.set_visible(True)
+        self.app.vault.ready(listed)
+
+    def hide_fill(self, wait=0):
+        def now():
+            self.fill_timer = 0
+            self.fill_card.set_visible(False)
+            return False
+        if self.fill_timer:
+            GLib.source_remove(self.fill_timer)
+            self.fill_timer = 0
+        if wait:
+            self.fill_timer = GLib.timeout_add(wait, now)
+        else:
+            now()
+
+    def run_fill(self, tab, o, name, word, fresh):
+        if tab.pw_doc != o:  # the page changed under our feet
+            return
+        self.fill_quiet = time.monotonic() + 1.2
+        args = GLib.Variant("a{sv}", {"o": GLib.Variant("s", o), "u": GLib.Variant("s", name), "p": GLib.Variant("s", word),
+                                      "fresh": GLib.Variant("s", "1" if fresh else "")})  # no booleans: WebKit refuses them
+
+        def done(v, res):
+            try:
+                v.call_async_javascript_function_finish(res)
+            except GLib.Error:
+                ui.toast(self.toasts, "Couldn't fill that in here")
+        tab.view.call_async_javascript_function(PW_FILL, -1, args, PW_WORLD, None, None, done)
+        tab.view.grab_focus()
+
+    def fill_login(self, tab, o, item):
+        if not same_site(item["o"], o):
+            return
+
+        def got(word):
+            if word is None:
+                ui.toast(self.toasts, "The keyring is locked")
+            else:
+                self.run_fill(tab, o, item["u"], word, False)
+        self.app.vault.secret(item, got)
+
+    def fill_fresh(self, tab, o):
+        self.run_fill(tab, o, "", strong_password(), True)
+
+    def update_key(self, tab):
+        if tab is self.active:
+            self.g_key.set_visible(tab.pw_form and bool(tab.pw_doc))
+
+    def fill_key_popover(self, pop):
+        tab, box = self.active, Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        pop.set_child(box)
+
+        def listed(ok):
+            rows = self.pass_rows(tab, not self.private, pop.popdown)
+            if len(rows) < 2:
+                box.append(Gtk.Label(label="Nothing saved for this site yet" if ok else "The keyring is locked", xalign=0,
+                                     css_classes=["passnote"], margin_start=10, margin_top=6, margin_bottom=6))
+            for r in rows:
+                box.append(r)
+            box.append(self.pass_row("emblem-system-symbolic", "Passwords…", "See, back up and import them",
+                                     lambda: (pop.popdown(), self.open_settings("passwords"))))
+        self.app.vault.ready(listed)
+
+    # ---------------------------------------------------------------- saving one
+    def consider_saving(self, tab, sub):
+        vault = self.app.vault
+
+        def listed(ok):
+            if not ok:
+                return
+            here = vault.site(sub["o"])
+            if not sub["u"] and len(here) == 1:  # a change-password page often doesn't say whose
+                sub["u"] = here[0]["u"]
+            old = next((i for i in here if i["u"] == sub["u"]), None)
+            if old is None:
+                offer(None)
+            else:
+                sub["o"] = old["o"]
+                vault.secret(old, lambda word: None if word == sub["p"] else offer(old))
+
+        def offer(old):
+            if tab not in self.tabs:
+                return
+            sub["old"] = old
+            tab.pw_offer = sub
+
+            def forget():  # an answer that never comes: the password doesn't wait in memory for ever
+                if tab.pw_offer is sub:
+                    tab.pw_offer = None
+                    self.show_offer()
+                return False
+            GLib.timeout_add_seconds(90, forget)
+            self.show_offer()
+        vault.ready(listed)
+
+    def show_offer(self):
+        tab = self.active
+        sub = tab.pw_offer if tab else None
+        clear(self.save_card)
+        self.save_card.set_visible(bool(sub))
+        if not sub:
+            return
+        self.save_card.append(Gtk.Label(label="Update the saved password?" if sub["old"] else "Save this password?", xalign=0,
+                                        css_classes=["passask"]))
+        self.save_card.append(Gtk.Label(label=f"For {host_of(sub['o'])}, encrypted in your keyring", xalign=0, css_classes=["passnote"]))
+        name = Gtk.Entry(text=sub["u"], placeholder_text="User name or e-mail", editable=not sub["old"], can_focus=not sub["old"])
+        self.save_card.append(name)
+
+        def done():
+            tab.pw_offer = None
+            self.show_offer()
+
+        def save(*a):
+            o, u, p = sub["o"], name.get_text().strip(), sub["p"]
+            done()
+            self.app.vault.save_many([(o, u, p)], lambda n: ui.toast(self.toasts, f"Password saved for {host_of(o)}" if n else
+                                                                     "Couldn't save: the keyring is locked"))
+
+        def never(*a):
+            self.app.never_pass.add(sub["o"])
+            self.app.save_never_pass()
+            done()
+        row = Gtk.Box(spacing=8)
+        for label, css, fn in (("Never here", "flat", never), ("Not now", "flat", lambda *a: done()),
+                               ("Update" if sub["old"] else "Save", "suggested-action", save)):
+            b = Gtk.Button(label=label, css_classes=[css], hexpand=css != "flat")
+            b.connect("clicked", fn)
+            row.append(b)
+        self.save_card.append(row)
+
+    # ---------------------------------------------------------------- settings
+    def prove(self, fn):
+        """Before a saved password is shown, copied or leaves the keyring: the person types their own."""
+        if time.monotonic() < self.app.verified:
+            fn()
+            return
+        try:
+            with open("/proc/self/stat") as f:
+                start = f.read().rsplit(")", 1)[1].split()[19]
+            p = Gio.Subprocess.new(["pkcheck", "--action-id", "os.glyde.browser.passwords", "--allow-user-interaction",
+                                    "--process", f"{os.getpid()},{start},{os.getuid()}"],
+                                   Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_SILENCE)
+        except (GLib.Error, OSError):
+            ui.toast(self.toasts, "Can't ask for your password on this system")
+            return
+
+        def done(p, res):
+            try:
+                p.wait_finish(res)
+                ok = p.get_if_exited() and p.get_exit_status() == 0
+            except GLib.Error:
+                ok = False
+            if ok:
+                self.app.verified = time.monotonic() + 120
+                fn()
+            else:
+                ui.toast(self.toasts, "Not shown: your password wasn't confirmed")
+        p.wait_async(None, done)
+
+    def copy_secret(self, word):
+        """To the clipboard, marked as a password for clipboard histories, and gone again after 45 seconds."""
+        cb = self.get_clipboard()
+        what = Gdk.ContentProvider.new_union([
+            Gdk.ContentProvider.new_for_bytes("text/plain;charset=utf-8", GLib.Bytes.new(word.encode())),
+            Gdk.ContentProvider.new_for_bytes("text/plain", GLib.Bytes.new(word.encode())),
+            Gdk.ContentProvider.new_for_bytes("x-kde-passwordManagerHint", GLib.Bytes.new(b"secret"))])
+        cb.set_content(what)
+        GLib.timeout_add_seconds(45, lambda: (cb.set_content(None) if cb.get_content() is what else None) and False)
+        ui.toast(self.toasts, "Password copied; it leaves the clipboard in 45 seconds")
+
+    def build_passwords_page(self, dlg, switch, button_row):
+        app, vault = self.app, self.app.vault
+        page = Adw.PreferencesPage(title="Passwords", icon_name="dialog-password-symbolic", name="passwords")
+        g = Adw.PreferencesGroup(title="Passwords", description="Kept encrypted in your desktop's keyring, which opens when you log in. "
+                                 "Clearing browsing data never touches them.")
+        switch(g, "passwords", "Offer to save passwords", "Asked after you sign in; never in private windows")
+        if app.never_pass:
+            def reset(row):
+                app.never_pass.clear()
+                app.save_never_pass()
+                row.set_subtitle("None any more")
+            button_row(g, "Sites never asked about", ", ".join(sorted(host_of(o) for o in app.never_pass))[:120], "Reset", reset)
+        page.add(g)
+
+        g = Adw.PreferencesGroup(title="Backup and import")
+        button_row(g, "Save a backup", "One file, locked with a passphrase you choose", "Back Up…",
+                   lambda row: vault.ready(lambda ok: self.prove(self.backup_passwords)))
+        button_row(g, "Restore a backup", "From a file saved here, on this computer or another", "Restore…",
+                   lambda row: self.open_file("Restore passwords", ("*.gpg",), self.restore_passwords))
+        button_row(g, "Import from another browser", "The CSV file that Firefox, Chrome, Brave and others export", "Choose…",
+                   lambda row: self.open_file("Import passwords", ("*.csv",), self.import_passwords))
+        page.add(g)
+
+        g = Adw.PreferencesGroup(title="Saved")
+        find = Gtk.SearchEntry(placeholder_text="Search")
+        g.add(find)
+        box = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, css_classes=["boxed-list"], margin_top=8)
+        note = Gtk.Label(css_classes=["passnote"], margin_top=16, margin_bottom=16)
+        box.set_placeholder(note)
+        g.add(box)
+        page.add(g)
+        box.set_filter_func(lambda r: find.get_text().lower() in r.hay)
+        find.connect("search-changed", lambda e: box.invalidate_filter())
+
+        def entry(i):
+            row = Adw.ActionRow(title=host_of(i["o"]), subtitle=i["u"] or "(no name)", use_markup=False)
+            row.hay = (i["o"] + " " + i["u"]).lower()
+
+            def tool(icon, tip, fn):
+                b = Gtk.Button(icon_name=icon, tooltip_text=tip, valign=Gtk.Align.CENTER, css_classes=["flat"])
+                b.connect("clicked", lambda b: fn())
+                row.add_suffix(b)
+
+            def show():
+                def got(word):
+                    row.set_subtitle(f"{i['u'] or '(no name)'}\n{word}" if word is not None else "The keyring is locked")
+                    GLib.timeout_add_seconds(20, lambda: row.set_subtitle(i["u"] or "(no name)") or False)
+                self.prove(lambda: vault.secret(i, got))
+
+            def delete():
+                d = Adw.AlertDialog(heading="Delete this password?", body=f"{i['u'] or '(no name)'} on {host_of(i['o'])}. It can't be brought back.")
+                d.add_response("cancel", "Cancel")
+                d.add_response("delete", "Delete")
+                d.set_response_appearance("delete", Adw.ResponseAppearance.DESTRUCTIVE)
+                d.choose(self, None, lambda d, res: d.choose_finish(res) == "delete" and vault.remove(i, lambda ok: refill()))
+            tool("view-reveal-symbolic", "Show for 20 seconds", show)
+            tool("edit-copy-symbolic", "Copy", lambda: self.prove(lambda: vault.secret(i, lambda w: w and self.copy_secret(w))))
+            tool("user-trash-symbolic", "Delete", delete)
+            return row
+
+        def refill():
+            def listed(ok):
+                box.remove_all()
+                note.set_label("None yet. Sign in somewhere, or import them above." if ok else f"The keyring didn't open. {vault.error}")
+                for i in vault.items or []:
+                    box.append(entry(i))
+                g.set_description(f"{len(vault.items)} password{'s' * (len(vault.items) != 1)}" if ok else "")
+            vault.ready(listed)
+        self.refill_passwords = refill
+        page.connect("map", lambda p: refill())
+        dlg.add(page)
+
+    def open_file(self, title, patterns, fn):
+        f = Gtk.FileFilter(name="Password files")
+        for pat in patterns:
+            f.add_pattern(pat)
+        filters = Gio.ListStore.new(Gtk.FileFilter)
+        filters.append(f)
+        fd = Gtk.FileDialog(title=title, filters=filters, initial_folder=Gio.File.new_for_path(GLib.get_home_dir()))
+
+        def done(d, res):
+            try:
+                path = d.open_finish(res).get_path()
+            except GLib.Error:
+                return
+            if path:
+                fn(path)
+        fd.open(self, None, done)
+
+    def ask_phrase(self, heading, body, go, twice, fn):
+        d = Adw.AlertDialog(heading=heading, body=body)
+        col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        one = Gtk.PasswordEntry(placeholder_text="Passphrase", show_peek_icon=True, activates_default=True)
+        two = Gtk.PasswordEntry(placeholder_text="The same again", show_peek_icon=True, activates_default=True)
+        col.append(one)
+        if twice:
+            col.append(two)
+        d.set_extra_child(col)
+        d.add_response("cancel", "Cancel")
+        d.add_response("go", go)
+        d.set_response_appearance("go", Adw.ResponseAppearance.SUGGESTED)
+        d.set_default_response("go")
+
+        def check(*a):
+            t = one.get_text()
+            d.set_response_enabled("go", (len(t) >= 12 and t == two.get_text()) if twice else bool(t))
+        check()
+        one.connect("changed", check)
+        two.connect("changed", check)
+        d.choose(self, None, lambda d, res: d.choose_finish(res) == "go" and fn(one.get_text()))
+
+    def backup_passwords(self):
+        vault = self.app.vault
+        if not vault.items:
+            ui.toast(self.toasts, "There are no passwords to back up yet")
+            return
+
+        def phrased(phrase):
+            fd = Gtk.FileDialog(title="Save the backup", initial_name=f"glyde-passwords-{time.strftime('%F')}.gpg",
+                                initial_folder=Gio.File.new_for_path(GLib.get_home_dir()))
+
+            def chosen(d, res):
+                try:
+                    path = d.save_finish(res).get_path()
+                except GLib.Error:
+                    return
+                if path:
+                    vault.secrets_of(vault.items or [], lambda got: seal(path, got))
+            fd.save(self, None, chosen)
+
+            def seal(path, got):
+                logins = [(i["o"], i["u"], p) for i, p in got if p is not None]
+
+                def work():
+                    text = "Couldn't make the backup"
+                    blob = backup_seal(logins, phrase) if len(logins) == len(got) else None
+                    if blob:
+                        tmp = path + ".part"
+                        try:
+                            fh = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+                            with os.fdopen(fh, "wb") as f:
+                                f.write(blob)
+                                f.flush()
+                                os.fsync(f.fileno())
+                            os.replace(tmp, path)
+                            text = f"{len(logins)} password{'s' * (len(logins) != 1)} saved to {os.path.basename(path)}, checked and locked"
+                        except OSError as e:
+                            text = f"Couldn't save: {e.strerror}"
+                    GLib.idle_add(lambda: ui.toast(self.toasts, text) and False)
+                threading.Thread(target=work, daemon=True).start()
+        self.ask_phrase("Lock the backup", "Choose a passphrase of at least 12 characters and keep it somewhere safe: "
+                        "without it nobody, not even Glyde, can open the backup.", "Continue", True, phrased)
+
+    def restore_passwords(self, path):
+        def phrased(phrase):
+            def work():
+                try:
+                    with open(path, "rb") as f:
+                        logins = backup_open(f.read(64 << 20), phrase)
+                except OSError:
+                    logins = None
+                GLib.idle_add(lambda: opened(logins) and False)
+
+            def opened(logins):
+                if logins is None:
+                    ui.toast(self.toasts, "That didn't open: the passphrase is wrong, or it isn't a Glyde backup")
+                else:
+                    self.merge_passwords(logins, 0, lambda: None)
+            threading.Thread(target=work, daemon=True).start()
+        self.ask_phrase("Open the backup", os.path.basename(path), "Open", False, phrased)
+
+    def import_passwords(self, path):
+        try:
+            with open(path, encoding="utf-8-sig", newline="") as f:
+                logins, bad = csv_logins(f.read(32 << 20))
+        except (OSError, UnicodeDecodeError, csv.Error):
+            logins, bad = None, 0
+        if logins is None:
+            ui.toast(self.toasts, "That isn't a passwords file Glyde can read")
+            return
+
+        def after():
+            d = Adw.AlertDialog(heading="Delete the imported file?", body=f"{os.path.basename(path)} holds your passwords unencrypted: "
+                                "anyone who gets at the file can read them.")
+            d.add_response("keep", "Keep It")
+            d.add_response("delete", "Delete the File")
+            d.set_response_appearance("delete", Adw.ResponseAppearance.DESTRUCTIVE)
+
+            def answered(d, res):
+                if d.choose_finish(res) == "delete":
+                    try:
+                        os.remove(path)
+                        ui.toast(self.toasts, "The file is deleted")
+                    except OSError as e:
+                        ui.toast(self.toasts, f"Couldn't delete it: {e.strerror}")
+            d.choose(self, None, answered)
+        self.merge_passwords(logins, bad, after)
+
+    def merge_passwords(self, logins, bad, after):
+        """Passwords from a file join the saved ones. Nothing already here changes without asking."""
+        vault = self.app.vault
+
+        def listed(ok):
+            if not ok:
+                ui.toast(self.toasts, "The keyring is locked")
+                return
+            vault.secrets_of(vault.items, compare)
+
+        def compare(got):
+            have = {(i["o"], i["u"]): p for i, p in got}
+            new = [x for x in logins if x[:2] not in have]
+            differ = [x for x in logins if x[:2] in have and have[x[:2]] != x[2]]
+            same = len(logins) - len(new) - len(differ)
+            parts = [f"{len(new)} new"] + ([f"{same} you already have"] if same else [])
+            if differ:
+                parts.append(f"{len(differ)} different from what is saved here")
+            if bad:
+                parts.append(f"{bad} that can't be used (apps, or sites without HTTPS)")
+            if not new and not differ:
+                ui.toast(self.toasts, "Nothing new in that file")
+                after()
+                return
+            d = Adw.AlertDialog(heading="Add these passwords?", body="\n".join(parts))
+            d.add_response("cancel", "Cancel")
+            if differ:
+                d.add_response("all", "Add and Replace")
+                d.set_response_appearance("all", Adw.ResponseAppearance.DESTRUCTIVE)
+            if new:
+                d.add_response("new", f"Add {len(new)} New")
+                d.set_response_appearance("new", Adw.ResponseAppearance.SUGGESTED)
+                d.set_default_response("new")
+
+            def answered(d, res):
+                r = d.choose_finish(res)
+                if r not in ("new", "all"):
+                    return
+                todo = new + (differ if r == "all" else [])
+
+                def saved(n):
+                    ui.toast(self.toasts, f"{n} password{'s' * (n != 1)} added" if n == len(todo) else f"{n} of {len(todo)} added. {vault.error}")
+                    if getattr(self, "refill_passwords", None):
+                        self.refill_passwords()
+                    if n == len(todo):
+                        after()
+                vault.save_many(todo, saved)
+            d.choose(self, None, answered)
+        vault.ready(listed)
+
     # ================================================================ settings
     def open_settings(self, show=None):
         app = self.app
@@ -4678,6 +5560,9 @@ class Window(Adw.ApplicationWindow):
         page.add(g)
         dlg.add(page)
 
+        # -------- passwords
+        self.build_passwords_page(dlg, switch, button_row)
+
         # -------- bookmarks
         page = Adw.PreferencesPage(title="Bookmarks", icon_name="starred-symbolic")
         g = Adw.PreferencesGroup(title="Bookmarks")
@@ -4827,7 +5712,7 @@ paned.road.two .seat.seat-active { border-top-color: @A@; }
 
 .topbar { background: #0f0f12; padding: 6px 8px; }
 .topbar button.flat { min-height: 32px; min-width: 32px; padding: 0 5px; border-radius: 10px; }
-entry.address { background: #15151a; border-radius: 11px; min-height: 34px; border: none; min-width: 300px; }
+entry.address { background: #15151a; border-radius: 11px; min-height: 34px; border: none; min-width: 210px; }
 entry.address:focus-within { box-shadow: 0 0 0 2px alpha(@A@, .6), 0 0 18px alpha(@A@, .22); }
 entry.address.insecure image.left { color: #ffb02e; }
 .gauge { font-family: Orbitron, sans-serif; font-size: 6.5pt; font-weight: 600; letter-spacing: 1.5px; color: #a7a09a; padding: 0 5px; }
@@ -4836,21 +5721,28 @@ button.gauge { padding: 0 7px; }
 .gauge.priv { color: #c7a6ff; }
 .bmbar { background: #0f0f12; padding: 0 8px 5px; }
 .tabstrip { margin: 0 4px 0 6px; padding: 0 0 0 8px; border-left: 1px solid #22222a; }
-.pill { padding: 0 9px; min-height: 30px; border-radius: 9px; color: #7d7d88;
+.pill { padding: 0 3px 0 9px; min-height: 30px; border-radius: 9px; color: #7d7d88;
   transition: background-color 120ms ease-out, color 120ms ease-out; }
 .pill:hover { background-color: #15151a; color: #d8d8de; }
-.pill.on { padding-right: 3px; background-color: #1c1c23; color: #f2f2f5; box-shadow: inset 0 0 0 1px alpha(#fff, .05); }
+.pill.on { background-color: #1c1c23; color: #f2f2f5; box-shadow: inset 0 0 0 1px alpha(#fff, .05); }
 .pill.seated { box-shadow: inset 0 -2px alpha(@A@, .6); }
 .pill-title { font-size: 9pt; }
-button.pill-x { min-width: 20px; min-height: 20px; padding: 0; opacity: 0; border-radius: 6px; }
+button.pill-x { min-width: 20px; min-height: 20px; padding: 0; opacity: .75; border-radius: 6px; }
 button.pill-x image { -gtk-icon-size: 12px; }
-.pill:hover button.pill-x, .pill.on button.pill-x { opacity: .7; }
+.pill:hover button.pill-x, .pill.on button.pill-x { opacity: 1; }
 button.pill-x:hover { opacity: 1; background: alpha(#fff, .1); }
 .topbar button.pill-new { min-width: 28px; min-height: 28px; padding: 0; border-radius: 8px; color: #7d7d88; }
 .topbar button.pill-new:hover { color: #f2f2f5; background: #15151a; }
 .tabstrip button.pages { min-height: 28px; padding: 0 7px; border-radius: 8px; color: #7d7d88; }
 .tabstrip button.pages:hover { color: #f2f2f5; }
 .pill-glyph { color: #7d7d88; }
+.passcard { background: #121217; border: 1px solid #2b2b34; border-radius: 14px; padding: 6px; box-shadow: 0 8px 28px alpha(#000, .55); }
+.passcard.ask { padding: 14px; min-width: 300px; }
+button.passrow { padding: 6px 12px; border-radius: 10px; min-height: 38px; }
+button.passrow image { color: @A@; }
+.passname { font-size: 10.5pt; font-weight: 600; color: #ececf0; }
+.passnote { font-size: 9pt; font-weight: 400; color: #8a8a94; }
+.passask { font-size: 12pt; font-weight: 700; color: #f2f2f5; }
 button.qtile { padding: 14px 16px; border-radius: 14px; background: #15151a; border: 1px solid #23232b; box-shadow: none; }
 button.qtile:hover { background: #1a1a20; }
 button.qtile:checked { background: alpha(@A@, .10); border-color: alpha(@A@, .5); }
@@ -4975,6 +5867,13 @@ class App(Adw.Application):
         self.restored = False
         self.save_id = 0
 
+    def save_never_pass(self):
+        try:
+            with open(os.path.join(self.data, "never-passwords.json"), "w") as f:
+                json.dump(sorted(self.never_pass), f)
+        except OSError:
+            pass
+
     def downloads_dir(self):
         if PREFS["downloads"] and os.path.isdir(PREFS["downloads"]):
             return PREFS["downloads"]
@@ -5008,6 +5907,15 @@ class App(Adw.Application):
                                                WebKit.UserScriptInjectionTime.START, None, None)
         self.consent_script = WebKit.UserScript.new(CONSENT_SCRIPT, WebKit.UserContentInjectedFrames.ALL_FRAMES,
                                                     WebKit.UserScriptInjectionTime.END, None, None)
+        self.pass_script = WebKit.UserScript.new_for_world(PW_SCRIPT, WebKit.UserContentInjectedFrames.TOP_FRAME,
+                                                           WebKit.UserScriptInjectionTime.END, PW_WORLD, None, None)
+        self.vault = Vault(self)
+        self.verified = 0.0  # until when the person counts as having shown who they are
+        try:
+            with open(os.path.join(self.data, "never-passwords.json")) as f:
+                self.never_pass = set(json.load(f))
+        except (OSError, ValueError, TypeError):
+            self.never_pass = set()
         self.consent_sheet = WebKit.UserStyleSheet.new(CONSENT_CSS, WebKit.UserContentInjectedFrames.TOP_FRAME,
                                                        WebKit.UserStyleLevel.USER, None, None)
         self.load_extensions()

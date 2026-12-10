@@ -52,6 +52,7 @@ for app in files notes pictures music store browser; do
 done
 # the password window (polkit agent) in Glyde's look; the session starts it
 install -Dm755 "$SRC/apps/glyde-polkit/glyde-polkit" "$PREFIX/usr/local/bin/glyde-polkit"
+install -Dm644 "$SRC/apps/glyde-browser/os.glyde.browser.policy" "$PREFIX/usr/share/polkit-1/actions/os.glyde.browser.policy"
 # the Open and Save windows (the portal's FileChooser), started by D-Bus when an app asks
 install -Dm755 "$SRC/apps/glyde-picker/glyde-picker" "$PREFIX/usr/local/bin/glyde-picker"
 install -Dm644 "$SRC/apps/glyde-picker/glyde.portal" "$PREFIX/usr/share/xdg-desktop-portal/portals/glyde.portal"

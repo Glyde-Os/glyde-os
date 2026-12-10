@@ -21,7 +21,7 @@ depends=(
     # its apps
     python python-gobject gtk4 libadwaita gtksourceview5 gstreamer gst-plugins-base gst-plugins-good
     # Glyde Browser: the engine, every common video format, and video decoded on the GPU
-    webkitgtk-6.0 gst-libav gst-plugin-va
+    webkitgtk-6.0 gst-libav gst-plugin-va libsecret gnupg
     papirus-icon-theme adwaita-icon-theme
     # the store and the updates
     flatpak archlinux-appstream-data pacman-contrib fakeroot
