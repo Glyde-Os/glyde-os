@@ -16,6 +16,12 @@ from urllib.parse import quote, unquote
 
 sys.path[:0] = [os.path.join(os.path.dirname(os.path.realpath(__file__)), ".."), "/usr/local/lib/glyde"]
 
+# The portal waits for this program to come up, so nothing in here may ask the portal for anything
+# meanwhile (GTK and libadwaita would, for the settings): both waited for each other, 25 seconds at
+# every login, and Firefox with them.
+os.environ["GDK_DEBUG"] = ",".join(filter(None, [os.environ.get("GDK_DEBUG"), "no-portals"]))
+os.environ["ADW_DISABLE_PORTAL"] = "1"
+
 import gi  # noqa: E402
 
 gi.require_version("Gtk", "4.0")
