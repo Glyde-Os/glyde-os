@@ -319,6 +319,10 @@ if [ -s /usr/local/share/glyde-install/glyde.asc ]; then
             echo "${OFF}Server = https://glyde-os.github.io/repo/\$arch"
         } >> "$T/etc/pacman.conf"
     fi
+    # the list of Glyde's packages that came from the USB stick: newer than the one online and not
+    # signed, so pacman kept it, called itself up to date and refused Glyde's updates. Gone, so the
+    # first update fetches the real one.
+    rm -f "$T"/var/lib/pacman/sync/glyde.*
 fi
 echo "%wheel ALL=(ALL:ALL) ALL" > "$T/etc/sudoers.d/10-wheel"
 chmod 440 "$T/etc/sudoers.d/10-wheel"
