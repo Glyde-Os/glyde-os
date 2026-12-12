@@ -173,6 +173,7 @@ impl Desk {
             home: self.home,
             dash_clear: self.config.dash_clear,
             cabin: self.drive.cabin.is_some(),
+            weather: self.weather.reading(&self.config.weather),
             cabin_stays: self.config.dashboard,
             look: {
                 let mut look = self.ignition.look();

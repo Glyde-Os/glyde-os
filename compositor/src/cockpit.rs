@@ -734,6 +734,8 @@ pub struct View<'a> {
     pub home: bool,
     /// the cabin can be drawn here
     pub cabin: bool,
+    /// the weather outside for the dash ("KOTKA 2°C CLOUDY"), when a place is chosen
+    pub weather: Option<String>,
     pub cabin_stays: bool,
     pub look: crate::ignition::Look,
     /// the app in front has the whole screen
@@ -1336,6 +1338,9 @@ pub fn paint(chrome: &Chrome, text: &Text, v: &View, t: f32) -> Vec<(Draw, f32)>
         // the time
         put(chrome.clock.clone(), at(0.355, 0.172), size(0.030), T_TEXT, Align::Center);
         put(crate::gauges::short_date(), at(0.355, 0.142), size(0.009), T_DIM, Align::Center);
+        if let Some(w) = &v.weather {
+            put(w.clone(), at(0.355, 0.120), size(0.0082), T_DIM, Align::Center);
+        }
         f.alpha = 1.0;
         f.push(Draw::Cabin(area));
         f.settle();

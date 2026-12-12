@@ -1,6 +1,7 @@
 //! The weather on the road is the weather outside, if the user says where: "weather Tartu" in
 //! the drive line ("weather off" forgets it). Only that place's name, then its rounded position,
 //! goes to open-meteo.com (no account), every half hour and only while the road is being seen.
+//! The dash shows what was heard: the place, the temperature and the sky ("KOTKA 2°C CLOUDY").
 
 use std::{
     process::Command,
@@ -26,6 +27,8 @@ pub struct Weather {
     busy: Arc<AtomicBool>,
     asked: Option<Instant>,
     place: Arc<Mutex<Option<(String, f32, f32, String)>>>,
+    /// for the dash: the place it was asked for, and the line to show
+    reading: Arc<Mutex<Option<(String, String)>>>,
 }
 
 const EVERY: Duration = Duration::from_secs(30 * 60);
@@ -97,6 +100,12 @@ impl Weather {
         }
     }
 
+    /// "KOTKA 2°C CLOUDY" for the dash, while that place is the one chosen.
+    pub fn reading(&self, city: &str) -> Option<String> {
+        let r = self.reading.lock().ok()?.clone()?;
+        (!city.is_empty() && r.0 == city).then_some(r.1)
+    }
+
     pub fn news(&self) -> Option<String> {
         self.news.lock().ok()?.take()
     }
@@ -123,11 +132,15 @@ impl Weather {
             return self.tell(format!("Weather: no answer for \u{201c}{city}\u{201d}"));
         };
         let (lat, lon) = (format!("{:.1}", place.1), format!("{:.1}", place.2));
-        let code = get("https://api.open-meteo.com/v1/forecast", &[("latitude", &lat), ("longitude", &lon), ("current", "weather_code")])
-            .and_then(|v| v["current"]["weather_code"].as_i64());
+        let now = get("https://api.open-meteo.com/v1/forecast", &[("latitude", &lat), ("longitude", &lon), ("current", "weather_code,temperature_2m")]);
+        let code = now.as_ref().and_then(|v| v["current"]["weather_code"].as_i64());
         let Some(code) = code else {
             return self.tell("Weather: no answer".into());
         };
+        let temp = now.as_ref().and_then(|v| v["current"]["temperature_2m"].as_f64());
+        if let Ok(mut r) = self.reading.lock() {
+            *r = Some((city.to_string(), dash_line(&place.3, temp, code)));
+        }
         tracing::info!("weather: {}", words(code));
         if let Ok(mut s) = self.sky.lock() {
             *s = Some(sky(code));
@@ -141,6 +154,16 @@ impl Weather {
     }
 }
 
+/// "KOTKA 2°C CLOUDY": the town without its country, whole degrees, no "-0".
+pub fn dash_line(place: &str, temp: Option<f64>, code: i64) -> String {
+    let town = place.split(',').next().unwrap_or(place).trim().to_uppercase();
+    let deg = temp.map(|t| {
+        let t = t.round() as i64;
+        format!("{t}°C ")
+    });
+    format!("{town} {}{}", deg.unwrap_or_default(), words(code).to_uppercase())
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -149,5 +172,13 @@ mod tests {
         assert!(super::sky(65).rain > 0.9);
         assert!(super::sky(73).snow > 0.5);
         assert!(super::sky(45).fog > 0.5);
+    }
+
+    #[test]
+    fn dash() {
+        assert_eq!(super::dash_line("Kotka, Finland", Some(1.6), 3), "KOTKA 2°C CLOUDY");
+        assert_eq!(super::dash_line("Tartu", Some(-0.4), 71), "TARTU 0°C SNOW");
+        assert_eq!(super::dash_line("Oulu, Finland", Some(-12.5), 0), "OULU -13°C CLEAR");
+        assert_eq!(super::dash_line("Oulu", None, 0), "OULU CLEAR");
     }
 }
