@@ -65,7 +65,8 @@ ZOOM_CHOICES = [0.8, 0.9, 1.0, 1.1, 1.25, 1.33, 1.5]
 DEFAULTS = {"search": "duckduckgo", "home": "", "restore": True, "shields": True, "cookies": True, "itp": True,
             "zoom": 1.0, "downloads": "", "axel": True, "bookmarks_bar": True,
             "home_button": True, "https_only": True, "fingerprint": True, "cookie_popups": True, "clear_on_close": False,
-            "dark_pages": True, "passwords": True}
+            "dark_pages": True, "passwords": True, "safe_sites": True,
+            "theme": "night", "accent": ""}
 PREFS = dict(DEFAULTS)  # the person's settings, read from settings.json at start
 
 
@@ -177,10 +178,20 @@ def trip_name(start):
     return time.strftime("%A", lt) + " " + part if days < 7 else time.strftime("%-d %b", lt) + ", " + part
 
 
-def error_page(title, text, uri, action=None):
+def error_page(title, text, uri, action=None, more=None, color=None):
+    """Glyde's own page for when a page can't or shouldn't be shown. action: the main button (label, link);
+    more: a quieter second one."""
     e = html.escape
-    a = ui.accent_hex()
-    return f"""<!doctype html><html class="glyde-native-dark"><meta charset="utf-8"><meta name="glyde-page" content="1"><title>{e(title)}</title>
+    a = color or accent()
+
+    def link(btn, css):
+        label, href = btn
+        if href.startswith("do:"):  # a choice Glyde acts on (see Tab.on_message)
+            msg = e(json.dumps({"k": "warn", "a": href[3:]}))
+            return (f'<a class="{css}" href="#" onclick="webkit.messageHandlers.glyde.postMessage(JSON.stringify({msg}));'
+                    f'return false">{e(label)}</a>')
+        return f'<a class="{css}" href="{e(href)}">{e(label)}</a>'
+    return _painted_style(f"""<!doctype html><html class="glyde-native-dark"><meta charset="utf-8"><meta name="glyde-page" content="1"><title>{e(title)}</title>
 <style>
  html {{ background:#0b0b0d; color:#e8e4e0; font: 15px/1.5 sans-serif; height:100%; }}
  body {{ display:grid; place-items:center; height:100%; margin:0; }}
@@ -190,9 +201,60 @@ def error_page(title, text, uri, action=None):
  a.go {{ display:inline-block; margin-top:8px; padding:8px 14px; border:1px solid #33333d; border-radius:10px; color:#a7a09a;
         text-decoration:none; font-size:13px; }}
  a.go:hover {{ border-color:{a}; color:#e8e4e0; }}
+ a.go.main {{ border-color:{a}; color:#e8e4e0; margin-right:10px; }}
+ a.more {{ color:#6f6a66; font-size:12px; margin-left:4px; }}
 </style>
 <main><h1>{e(title)}</h1><p>{e(text)}</p><p><code>{e(uri)}</code></p>{
-    f'<a class="go" href="{e(action[1])}">{e(action[0])}</a>' if action else ''}</main>"""
+    link(action, "go main" if more else "go") if action else ''}{link(more, "more") if more else ''}</main>""")
+
+
+def _painted_style(page):
+    a, b = page.index("<style>"), page.index("</style>")
+    return page[:a] + paint(page[a:b]) + page[b:]
+
+
+# ---------------------------------------------------------------------- dangerous sites
+# Public lists, downloaded whole and checked here: unlike Google's Safe Browsing, no site you visit is ever sent anywhere.
+# The same lists uBlock Origin offers. Phishing changes by the hour, so they're fetched twice a day.
+DANGER_LISTS = [("p", "https://malware-filter.gitlab.io/malware-filter/phishing-filter.txt"),
+                ("m", "https://malware-filter.gitlab.io/malware-filter/urlhaus-filter-hosts.txt"),
+                ("b", "https://ublockorigin.github.io/uAssets/filters/badware.txt")]
+DANGER_FORMAT = "d1"
+DANGER_WHY = {"p": ("Fake site ahead", "is on a public list of phishing sites: pages made to look like a bank, a shop or a login "
+                    "you know, to steal passwords, card numbers or money."),
+              "m": ("Dangerous site ahead", "is on a public list of sites that spread malware: programs that harm your computer "
+                    "or steal from it."),
+              "b": ("Harmful site ahead", "is on uBlock Origin's list of sites that trick people: fake downloads, scams and "
+                    "pushed unwanted software.")}
+_DANGER_HOST = re.compile(r"[a-z0-9_-]+(\.[a-z0-9_-]+)+")
+
+
+def danger_parse(kind, text, hosts, paths):
+    """One list into hosts {host: kind} and paths {host: [[path, kind]]}. Only rules about whole sites or pages are
+    taken: those are what a warning page is for."""
+    for line in text.splitlines():
+        l = line.strip().lower()
+        if not l or l[0] in "!#[":
+            continue
+        if l.startswith(("0.0.0.0 ", "127.0.0.1 ")):
+            l = l.split()[1]
+        elif l.startswith("||"):
+            l = l[2:]
+            for end in ("^$doc", "^$document", "^$all", "^"):
+                if l.endswith(end):
+                    l = l[:-len(end)]
+                    break
+            else:
+                continue  # rules for scripts on other sites, or only on some sites: not ours
+        if "$" in l or "*" in l or "^" in l:
+            continue
+        host, _, path = l.partition("/")
+        if not _DANGER_HOST.fullmatch(host):
+            continue
+        if path:
+            paths.setdefault(host, []).append(["/" + path.replace("&amp;", "&"), kind])
+        else:
+            hosts.setdefault(host, kind)
 
 
 # ---------------------------------------------------------------------- privacy: scripts and lists
@@ -1244,6 +1306,34 @@ FP_SCRIPT = r"""
 
 # ---------------------------------------------------------------------- extensions: user scripts and user styles
 EXT_WORLD = "glyde-ext"  # scripts with GM_* powers run here, out of reach of the page's own JavaScript
+
+
+# ---------------------------------------------------------------------- the gallery
+# Extensions picked by hand. Each is pinned to the exact code that was read before it was added (sha256 of the
+# file): if its author changes it, Glyde won't install or update it until the new version has been read too.
+# Nothing that brings in code from elsewhere (@require, @resource): that code couldn't be checked the same way.
+# Entries: {"name", "kind": "script"|"style", "group", "what": plain words, "sites", "url": the file, "sha256", "page"}
+GALLERY = []
+
+
+def gallery_entry(url):
+    return next((g for g in GALLERY if g["url"] == url), None)
+
+
+def ext_reach(meta):
+    """What an extension can touch: the sites, the powers, the servers and outside code. More of it needs a yes."""
+    def keys(*names):
+        return frozenset(v.strip() for n in names for v in meta.get(n, []) if v and v.strip())
+    return {"sites": keys("match", "include"), "grants": keys("grant") - {"none"}, "connect": keys("connect"),
+            "outside": keys("require", "resource")}
+
+
+def reach_grew(old, new):
+    """The ways the new version reaches further than the old one, in words; [] when it doesn't."""
+    a, b = ext_reach(old), ext_reach(new)
+    words = {"sites": "runs on more sites", "grants": "asks for more powers", "connect": "can contact more servers",
+             "outside": "brings in other code"}
+    return [w for k, w in words.items() if b[k] - a[k]]
 
 
 def parse_meta(text, kind):
@@ -2402,13 +2492,14 @@ class Tab:
             self.view = WebKit.WebView(network_session=win.session, user_content_manager=self.ucm, settings=app.settings)
         self.view.set_hexpand(True)
         self.view.set_vexpand(True)
-        self.view.set_background_color(ui.rgba("#0b0b0d"))
+        self.view.set_background_color(page_bg())
         self.view.set_zoom_level(PREFS["zoom"])
         self.shields = None
         self.blocked = self.ms = self.reqs = 0
         self.snap = None
         self.used = time.monotonic()
         self.tls_stopped = None
+        self.warning = None  # {"uri", "back", "go"}: a warning on show, and what its buttons do
         self.find_hooked = False
         self.pending = None  # an address not loaded yet (restored pages load when you look at them)
         self.saved_title = None
@@ -2449,6 +2540,12 @@ class Tab:
             self.page_native = False
             self.apply_dark()
             self.win.update_gauges(self)
+        elif m.get("k") == "warn":
+            # a button on one of Glyde's warnings: only the one it put up, on the address it put it up for
+            w = self.warning
+            if w and self.view.get_uri() == w["uri"] and m.get("a") in ("back", "go"):
+                self.warning = None
+                GLib.idle_add(lambda: w[m["a"]]() and False)
         elif m.get("k") == "w":
             self.ms, self.reqs = int(m.get("ms", 0)), int(m.get("n", 0))
             self.win.update_gauges(self)
@@ -2513,7 +2610,7 @@ class Tab:
             self.native_base = False
         if early:
             if want and not forced and not self.dark:
-                self.view.set_background_color(ui.rgba("#0b0b0d"))
+                self.view.set_background_color(page_bg())
                 self.dark, self.dark_forced = True, False
                 sheet = app.dark_sheet
                 old = self.view.get_uri() or ""
@@ -2525,7 +2622,7 @@ class Tab:
                 else:
                     self.ucm.add_style_sheet(sheet)
             return
-        self.view.set_background_color(ui.rgba("#0b0b0d" if own else "#ffffff"))
+        self.view.set_background_color(page_bg() if own else ui.rgba("#ffffff"))
         if want == self.dark and forced == self.dark_forced:
             return
         if self.dark:
@@ -2595,6 +2692,78 @@ QUICK = [  # Settings' first page: the switches people come for, as big tiles
     ("restore", "view-refresh-symbolic", "Reopen last pages", "Start where you left off"),
     ("axel", "user-available-symbolic", "AXEL", "Ask about the page you're on (Ctrl+J)"),
 ]
+
+
+# ---------------------------------------------------------------------- the look
+# Themes recolour Glyde's greys; colours (the accent, amber warnings) stay. All dark: Glyde is a night drive.
+# key, name, what it is, (tint, how much, darkest surfaces x, surfaces lifted by)
+THEMES = [("night", "Night", "Glyde's own: dark and neutral", None),
+          ("midnight", "Midnight", "Deep blue, like the sky after dusk", ((40, 70, 170), .17, 1.0, 0)),
+          ("black", "Black", "True black, easiest on OLED screens", ((0, 0, 0), 0, .2, 0)),
+          ("graphite", "Graphite", "A softer, lighter grey", ((0, 0, 0), 0, 1.0, .07)),
+          ("ember", "Ember", "Warm, like a dashboard at night", ((160, 70, 25), .15, 1.0, 0)),
+          ("forest", "Forest", "Dark green and calm", ((40, 130, 75), .14, 1.0, 0))]
+ACCENTS = [("", "Glyde's accent"), ("#ff2a1f", "Red"), ("#ff8a1f", "Orange"), ("#ffb02e", "Amber"), ("#7ed957", "Green"),
+           ("#2fd4e6", "Cyan"), ("#4a8cff", "Blue"), ("#a77bff", "Violet"), ("#ff4fa3", "Pink")]
+
+
+def accent():
+    a = PREFS.get("accent") or ""
+    return a if re.fullmatch(r"#[0-9a-fA-F]{6}", a) else ui.accent_hex()
+
+
+def _theme(key):
+    return next((t[3] for t in THEMES if t[0] == key), None)
+
+
+def shade(rgb, key=None):
+    """One grey of Glyde's, as the theme has it. Colours and the light greys of text are left alone."""
+    spec = _theme(key or PREFS.get("theme"))
+    r, g, b = rgb
+    if not spec or max(rgb) - min(rgb) > 40:
+        return rgb
+    tint, amt, scale, lift = spec
+    lum = (r + g + b) / 765
+    if lum >= .5:
+        return rgb
+    if lum < .09:
+        r, g, b = r * scale, g * scale, b * scale
+    r, g, b = (min(255, c + lift * 255 * (1 - lum * 2)) for c in (r, g, b))
+    k = amt * max(0.0, 1 - lum * 1.8)
+    return tuple(int(round(c * (1 - k) + t * k)) for c, t in zip((r, g, b), tint))
+
+
+def _hex_sub(m, key=None):
+    h = m.group(1)
+    if len(h) == 3:
+        h = "".join(c * 2 for c in h)
+    return "#%02x%02x%02x" % shade(tuple(int(h[i:i + 2], 16) for i in (0, 2, 4)), key)
+
+
+def paint(css, key=None):
+    """CSS in the chosen accent and theme."""
+    css = css.replace("@A@", accent())
+    css = re.sub(r"#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b", lambda m: _hex_sub(m, key), css)
+    return re.sub(r"rgba\((\d+), *(\d+), *(\d+), *([.\d]+)\)",
+                  lambda m: "rgba(%d,%d,%d,%s)" % (*shade(tuple(int(m.group(i)) for i in (1, 2, 3)), key), m.group(4)), css)
+
+
+def theme_swatch_css():
+    """Each theme's picture in Settings, in that theme's own colours; and each accent's dot."""
+    out = []
+    for key, *_ in THEMES:
+        c = {h: paint(h, key) for h in ("#0b0b0d", "#15151a", "#23232a", "#26262e")}
+        out.append(f".swatch-{key} {{ background: {c['#0b0b0d']}; border: 1px solid {c['#23232a']}; }}"
+                   f".swatch-{key} .sw-bar {{ background: {c['#15151a']}; }}"
+                   f".swatch-{key} .sw-line {{ background: {c['#26262e']}; }}")
+    for i, (hexc, name) in enumerate(ACCENTS):
+        out.append(f"button.dot-{i} {{ background: {hexc or ui.accent_hex()}; }}")
+    return "\n".join(out)
+
+
+def page_bg():
+    """The colour behind Glyde's own pages, and behind a page before it paints."""
+    return ui.rgba(paint("#0b0b0d"))
 
 
 def clear(box):
@@ -3400,7 +3569,9 @@ class Window(Adw.ApplicationWindow):
             self.update_key(tab)
             if (uri or "").startswith("https://"):
                 tab.asked_http = None  # the secure version answered
-            if not self.private:
+            if tab.warning and uri != tab.warning["uri"]:
+                tab.warning = None  # moved on from it
+            if not self.private and not tab.warning:  # a page stopped by a warning was never visited
                 self.app.store.visit(uri)
         elif event == WebKit.LoadEvent.FINISHED:
             tab.asked_http = None
@@ -3422,13 +3593,16 @@ class Window(Adw.ApplicationWindow):
         tab.view.load_alternate_html(error_page(
             "Not secure", f"{host_of(asked)} doesn't offer a secure (HTTPS) connection. Anything you see or send there can "
             "be read or changed on the way, for example on public Wi-Fi. Don't type passwords or card numbers there.",
-            asked, ("Continue to the insecure site", "glyde://insecure/" + quote(asked, safe=""))), asked, None)
+            asked, ("Continue to the insecure site", "do:go")), asked, None)
+        tab.warning = {"uri": asked, "back": lambda: self.leave_danger(tab),
+                       "go": lambda: self.app.allow_http(host_of(asked), lambda: GLib.timeout_add(300, lambda: tab.load(asked) and False))}
         return True
 
     def on_load_failed(self, tab, uri, error):
         if uri == tab.tls_stopped:
             return True
         if error.matches(WebKit.NetworkError.quark(), WebKit.NetworkError.CANCELLED) or \
+           error.matches(Gio.io_error_quark(), Gio.IOErrorEnum.CANCELLED) or \
            error.matches(WebKit.PolicyError.quark(), WebKit.PolicyError.FRAME_LOAD_INTERRUPTED_BY_POLICY_CHANGE):
             return False
         if self.insecure_stop(tab, uri):
@@ -3520,10 +3694,35 @@ class Window(Adw.ApplicationWindow):
                     return True
             return False
         if kind == T.RESPONSE:
+            uri = decision.get_request().get_uri() or ""
+            bad = self.app.danger_of(uri)
+            if bad:
+                decision.ignore()  # nothing from it is shown, run or downloaded
+                if decision.is_main_frame_main_resource():
+                    GLib.idle_add(lambda: self.show_danger(tab, uri, bad) and False)
+                return True
             if not decision.is_mime_type_supported() and decision.is_main_frame_main_resource():
                 decision.download()
                 return True
         return False
+
+    def show_danger(self, tab, uri, kind):
+        title, why = DANGER_WHY.get(kind, DANGER_WHY["m"])
+        host = host_of(uri)
+        tab.view.load_alternate_html(error_page(
+            title, f"{host} {why} Glyde stopped before anything from it was shown or downloaded.",
+            uri, ("Back to safety", "do:back"), ("I understand the risk, open it anyway", "do:go"), color="#ff4646"), uri, None)
+
+        def go():
+            self.app.danger_ok.add(host)
+            tab.load(uri)
+        tab.warning = {"uri": uri, "back": lambda: self.leave_danger(tab), "go": go}
+
+    def leave_danger(self, tab):
+        if tab.view.can_go_back():
+            tab.view.go_back()
+        else:
+            tab.load(home_uri())
 
     def on_create(self, tab, action):
         """A link or a click that wants a new window: a new page beside this one, still able to talk to it."""
@@ -4430,7 +4629,7 @@ class Window(Adw.ApplicationWindow):
                 img.set_from_paintable(tex)
                 st.set_visible_child(img)
         icons = self.app.icons
-        tex = icons.texture(uri, fetch=not self.private)
+        tex = icons.texture(uri, fetch=not self.private and not self.app.danger_of(uri))  # nothing asked of a listed site
         if tex is not None:
             show(tex)
         else:
@@ -5043,6 +5242,57 @@ class Window(Adw.ApplicationWindow):
         GLib.timeout_add_seconds(45, lambda: (cb.set_content(None) if cb.get_content() is what else None) and False)
         ui.toast(self.toasts, "Password copied; it leaves the clipboard in 45 seconds")
 
+    def build_look_page(self, dlg):
+        app = self.app
+        page = Adw.PreferencesPage(title="Look", icon_name="applications-graphics-symbolic", name="look")
+        g = Adw.PreferencesGroup(title="Theme", description="The browser's colours. Pages keep theirs; Dark pages darkens them.")
+        flow = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, min_children_per_line=2, max_children_per_line=3,
+                           column_spacing=10, row_spacing=10, homogeneous=True)
+        cards = {}
+
+        def pick(key):
+            app.set_pref("theme", key)
+            for k, c in cards.items():
+                (c.add_css_class if k == key else c.remove_css_class)("sel")
+        for key, name, desc, _ in THEMES:
+            pic = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, css_classes=["swatch", f"swatch-{key}"], overflow=Gtk.Overflow.HIDDEN)
+            pic.append(Gtk.Box(css_classes=["sw-bar"]))
+            pic.append(Gtk.Box(css_classes=["sw-accent"], halign=Gtk.Align.START))
+            for w in (110, 70):
+                pic.append(Gtk.Box(css_classes=["sw-line"], halign=Gtk.Align.START, width_request=w))
+            col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            col.append(pic)
+            col.append(Gtk.Label(label=name, xalign=0, css_classes=["passname"], margin_top=4))
+            col.append(Gtk.Label(label=desc, xalign=0, wrap=True, max_width_chars=20, css_classes=["passnote"]))
+            b = Gtk.Button(child=col, css_classes=["flat", "theme-card"] + (["sel"] if PREFS["theme"] == key else []))
+            b.connect("clicked", lambda b, key=key: pick(key))
+            cards[key] = b
+            flow.append(b)
+        g.add(flow)
+        page.add(g)
+
+        g = Adw.PreferencesGroup(title="Accent", description="The colour of the lights: the address bar, buttons, what is on.")
+        row = Gtk.Box(spacing=12, margin_top=4)
+        name = Gtk.Label(xalign=0, css_classes=["passnote"], margin_top=10)
+        dots = []
+
+        def choose(i):
+            app.set_pref("accent", ACCENTS[i][0])
+            for j, d in enumerate(dots):
+                (d.add_css_class if j == i else d.remove_css_class)("sel")
+            name.set_label(ACCENTS[i][1] + (" (follows the colour picked for Glyde)" if i == 0 else ""))
+        now = next((i for i, a in enumerate(ACCENTS) if a[0] == PREFS["accent"]), 0)
+        for i, (hexc, label) in enumerate(ACCENTS):
+            d = Gtk.Button(css_classes=["accent-dot", f"dot-{i}"], tooltip_text=label, valign=Gtk.Align.CENTER)
+            d.connect("clicked", lambda d, i=i: choose(i))
+            dots.append(d)
+            row.append(d)
+        g.add(row)
+        g.add(name)
+        choose(now)
+        page.add(g)
+        dlg.add(page)
+
     def build_passwords_page(self, dlg, switch, button_row):
         app, vault = self.app, self.app.vault
         page = Adw.PreferencesPage(title="Passwords", icon_name="dialog-password-symbolic", name="passwords")
@@ -5433,6 +5683,9 @@ class Window(Adw.ApplicationWindow):
         page.add(g)
         dlg.add(page)
 
+        # -------- look
+        self.build_look_page(dlg)
+
         # -------- privacy and safety
         page = Adw.PreferencesPage(title="Privacy", icon_name="security-high-symbolic")
         g = Adw.PreferencesGroup(title="Shields", description="Ads and trackers are blocked before they load.")
@@ -5481,6 +5734,19 @@ class Window(Adw.ApplicationWindow):
             g.add(Adw.ActionRow(title="Let through this session", subtitle=", ".join(sorted(app.http_ok))))
         page.add(g)
 
+        g = Adw.PreferencesGroup(title="Dangerous sites", description="Lists of fake and harmful sites are downloaded twice "
+                                 "a day and checked here, on your computer: the sites you visit are never sent anywhere.")
+        switch(g, "safe_sites", "Warn me before dangerous sites", "Phishing pages, malware and scam downloads are stopped "
+               "before anything from them is shown or downloaded")
+
+        def update_danger(row):
+            row.set_subtitle("Updating…")
+            app.fetch_danger(lambda ok: row.set_subtitle(app.danger_text() if ok else "Couldn't download them, try later"))
+        button_row(g, "Lists", app.danger_text(), "Update Now", update_danger)
+        if app.danger_ok:
+            g.add(Adw.ActionRow(title="Opened anyway this session", subtitle=", ".join(sorted(app.danger_ok))))
+        page.add(g)
+
         g = Adw.PreferencesGroup(title="Your data")
         button_row(g, "Browsing data", "Cookies, site storage, cache and the trip log", "Clear…", lambda r: self.clear_data(), True)
 
@@ -5509,8 +5775,8 @@ class Window(Adw.ApplicationWindow):
             b.set_label("Checking…")
             app.check_ext_updates(lambda n, bad: (b.set_label("Check for Updates"), b.set_sensitive(True),
                                                   ui.toast(self.toasts, (f"Updated {n} extension{'s' * (n != 1)}" if n else
-                                                                         "Everything is up to date") +
-                                                           (f" ({bad} couldn't be checked)" if bad else ""))))
+                                                                         "Nothing to update by itself") +
+                                                           (f" ({bad} couldn't be checked)" if bad else ""))), self)
         upd.connect("clicked", check)
         fromfile = Gtk.Button(label="Install from File…", css_classes=["flat"])
         fromfile.connect("clicked", lambda b: self.install_file())
@@ -5547,6 +5813,21 @@ class Window(Adw.ApplicationWindow):
             g.add(Adw.ActionRow(title="No extensions yet", subtitle="Find one on the sites below and press its Install button: "
                                 "Glyde shows what it does and asks you first."))
         page.add(g)
+        if GALLERY:
+            g = Adw.PreferencesGroup(title="Glyde gallery", description="Picked by hand. Each one's code was read before it was "
+                                     "added, and only that exact version installs. You still see what it can touch first.")
+            have = {e.rec.get("source") for e in app.exts.values()}
+            for item in GALLERY:
+                row = Adw.ActionRow(title=GLib.markup_escape_text(item["name"]),
+                                    subtitle=GLib.markup_escape_text(f"{item['what']} · {item['sites']}"))
+                if item["url"] in have:
+                    row.add_suffix(Gtk.Label(label="Installed", css_classes=["passnote"]))
+                else:
+                    b = Gtk.Button(label="Install", valign=Gtk.Align.CENTER, css_classes=["flat"])
+                    b.connect("clicked", lambda b, it=item: app.offer_install(self, it["url"], it["sha256"]))
+                    row.add_suffix(b)
+                g.add(row)
+            page.add(g)
         g = Adw.PreferencesGroup(title="Get extensions")
         for name, url, text in (("Greasy Fork", "https://greasyfork.org/", "The biggest library of user scripts"),
                                 ("OpenUserJS", "https://openuserjs.org/", "More user scripts"),
@@ -5664,7 +5945,7 @@ a.trip em { font-style: normal; font: 600 9px Orbitron, sans-serif; letter-spaci
 def start_page(store, private, icons=None):
     e = html.escape
     parts = ["<!doctype html><html class='glyde-native-dark'><head><meta charset='utf-8'><title>Where to?</title>"
-             f"<style>{START_CSS.replace('@A@', ui.accent_hex())}</style></head>",
+             f"<style>{paint(START_CSS)}</style></head>",
              "<body><div class='sky'></div><div class='ground'><div class='lanes'></div></div><main>",
              "<h1>WHERE TO?</h1>",
              "<p class='hint'>Type in the address bar above &nbsp;·&nbsp; <b>Ctrl+Shift+A</b> mirrors &nbsp;·&nbsp; "
@@ -5736,6 +6017,14 @@ button.pill-x:hover { opacity: 1; background: alpha(#fff, .1); }
 .tabstrip button.pages { min-height: 28px; padding: 0 7px; border-radius: 8px; color: #7d7d88; }
 .tabstrip button.pages:hover { color: #f2f2f5; }
 .pill-glyph { color: #7d7d88; }
+.theme-card { padding: 8px; border-radius: 14px; border: 1px solid transparent; }
+.theme-card.sel { border-color: @A@; box-shadow: 0 0 0 1px @A@; }
+.swatch { border-radius: 10px; min-height: 78px; }
+.sw-bar { min-height: 16px; margin-bottom: 8px; }
+.sw-accent { background: @A@; min-height: 3px; min-width: 34px; border-radius: 2px; margin: 0 10px 8px; }
+.sw-line { min-height: 6px; border-radius: 3px; margin: 0 10px 6px; }
+button.accent-dot { min-width: 30px; min-height: 30px; border-radius: 99px; padding: 0; }
+button.accent-dot.sel { box-shadow: 0 0 0 2px #0b0b0d, 0 0 0 4px #e8e4e0; }
 .passcard { background: #121217; border: 1px solid #2b2b34; border-radius: 14px; padding: 6px; box-shadow: 0 8px 28px alpha(#000, .55); }
 .passcard.ask { padding: 14px; min-width: 300px; }
 button.passrow { padding: 6px 12px; border-radius: 10px; min-height: 38px; }
@@ -5884,6 +6173,12 @@ class App(Adw.Application):
     def do_startup(self):
         Adw.Application.do_startup(self)
         ui.start(self, CSS)
+        # the theme and accent chosen here go over Glyde's: one more layer, swapped whenever they change
+        self.look = Gtk.CssProvider()
+        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), self.look, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
+        swatches = Gtk.CssProvider()  # the theme pictures in Settings show their own colours, not the current ones
+        swatches.load_from_string(theme_swatch_css())
+        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), swatches, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 2)
         self.data = os.environ.get("GLYDE_BROWSER_DATA") or os.path.join(GLib.get_user_data_dir(), "glyde", "browser")
         self.cache = os.path.join(GLib.get_user_cache_dir(), "glyde", "browser")
         os.makedirs(self.data, mode=0o700, exist_ok=True)
@@ -5924,6 +6219,7 @@ class App(Adw.Application):
                 PREFS.update({k: v for k, v in json.load(f).items() if k in DEFAULTS})
         except (OSError, ValueError):
             pass
+        self.apply_look()  # before any window opens
         try:
             with open(os.path.join(self.data, "shields-off.json")) as f:
                 self.shields_off = set(json.load(f))
@@ -5991,6 +6287,16 @@ class App(Adw.Application):
             WebKit.CookieAcceptPolicy.NO_THIRD_PARTY if PREFS["cookies"] else WebKit.CookieAcceptPolicy.ALWAYS)
 
     # ------------------------------------------------------------ settings
+    def apply_look(self):
+        self.look.load_from_string(paint(ui.BASE_CSS + ui.DIALOG_CSS + CSS))
+        for w in self.get_windows():
+            if isinstance(w, Window):
+                for t in w.tabs:
+                    if t.uri().startswith("glyde:") or t.view.get_background_color().to_string() != "rgb(255,255,255)":
+                        t.view.set_background_color(page_bg())
+                    if t.uri().startswith(START):
+                        t.view.reload()
+
     def set_pref(self, key, value):
         PREFS[key] = value
         try:
@@ -6018,6 +6324,8 @@ class App(Adw.Application):
             for w in wins:
                 for t in w.tabs:
                     t.apply_shields()
+        elif key in ("theme", "accent"):
+            self.apply_look()
         elif key == "dark_pages":
             for w in wins:
                 for t in w.tabs:
@@ -6260,6 +6568,7 @@ class App(Adw.Application):
                 pass
         self.fetch_cookie_list()
         self.setup_cosmetic()
+        self.setup_danger()
 
     def apply_ua(self):
         if PREFS["fingerprint"]:
@@ -6322,6 +6631,109 @@ class App(Adw.Application):
             self.filter_store.save("cookies", GLib.Bytes.new(rules[0].encode()), None, done)
             return False
         threading.Thread(target=work, daemon=True).start()
+
+    # ------------------------------------------------------------ dangerous sites
+    def setup_danger(self):
+        self.danger, self.danger_ok, self.danger_date = {"hosts": {}, "paths": {}}, set(), ""
+        path = os.path.join(self.data, "filters", "dangerous-sites.json")
+
+        def read():
+            try:
+                with open(path) as f:
+                    d = json.load(f)
+                if d.get("format") != DANGER_FORMAT:
+                    raise ValueError
+                GLib.idle_add(lambda: self.danger_ready(d) and False)
+            except (OSError, ValueError, AttributeError):
+                pass
+        threading.Thread(target=read, daemon=True).start()
+
+        def check():
+            try:
+                fresh = time.time() - os.path.getmtime(path) < 12 * 3600
+            except OSError:
+                fresh = False
+            if PREFS["safe_sites"] and not fresh:
+                self.fetch_danger()
+            return True
+        check()
+        GLib.timeout_add_seconds(3 * 3600, check)  # browsers stay open for days
+
+    def danger_ready(self, d):
+        self.danger = {"hosts": d.get("hosts", {}), "paths": d.get("paths", {})}
+        self.danger_date = d.get("date", "")
+
+    def danger_text(self):
+        n = len(self.danger["hosts"]) + sum(len(v) for v in self.danger["paths"].values())
+        return f"{n:,} known fake and harmful sites · updated {self.danger_date}".replace(",", " ") if n else "Not downloaded yet"
+
+    def fetch_danger(self, then=None):
+        if getattr(self, "danger_busy", False):
+            return
+        self.danger_busy = True
+        path = os.path.join(self.data, "filters", "dangerous-sites.json")
+        old = self.danger
+
+        def work():
+            hosts, paths, got = {}, {}, set()
+            for kind, url in DANGER_LISTS:
+                try:
+                    req = urllib.request.Request(url, headers={"User-Agent": "GlydeBrowser"})
+                    text = urllib.request.urlopen(req, timeout=60).read(64 << 20).decode("utf-8", "replace")
+                except Exception:
+                    continue
+                danger_parse(kind, text, hosts, paths)
+                got.add(kind)
+            if not got:
+                GLib.idle_add(lambda: done(False) and False)
+                return
+            # a list that couldn't be fetched this time keeps what it had
+            for h, k in old["hosts"].items():
+                if k not in got:
+                    hosts.setdefault(h, k)
+            for h, v in old["paths"].items():
+                for pk in v:
+                    if pk[1] not in got:
+                        paths.setdefault(h, []).append(pk)
+            d = {"format": DANGER_FORMAT, "date": time.strftime("%F %H:%M"), "hosts": hosts, "paths": paths}
+            try:
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path + ".part", "w") as f:
+                    json.dump(d, f, separators=(",", ":"))
+                os.replace(path + ".part", path)
+            except OSError:
+                pass
+            GLib.idle_add(lambda: (self.danger_ready(d), done(True)) and False)
+
+        def done(ok):
+            self.danger_busy = False
+            if then:
+                then(ok)
+        threading.Thread(target=work, daemon=True).start()
+
+    def danger_of(self, uri):
+        """'p' phishing, 'm' malware, 'b' badware: why this address is on a list, or None."""
+        if not PREFS["safe_sites"] or not uri.startswith(("http://", "https://")):
+            return None
+        try:
+            u = urlparse(uri)
+            host = (u.hostname or "").rstrip(".")
+        except ValueError:
+            return None
+        if not host or host in self.danger_ok or is_lan(host):
+            return None
+        hosts, paths = self.danger["hosts"], self.danger["paths"]
+        rest = ((u.path or "/") + ("?" + u.query if u.query else "")).lower()
+        parts = host.split(".")
+        for i in range(len(parts) - 1):  # evil.com also covers login.evil.com
+            h = ".".join(parts[i:])
+            if h in hosts:
+                return hosts[h]
+            for pre, kind in paths.get(h, ()):
+                # whole parts only: /abc is not /abcd
+                if rest.startswith(pre) and (len(rest) == len(pre) or pre[-1] in "/?&=" or rest[len(pre)] in "/?#&"):
+                    return kind
+        return None
 
     def filter_ready(self, name, finish, res):
         try:
@@ -6439,7 +6851,8 @@ class App(Adw.Application):
         self.save_ext_list()
         self.extensions_changed()
 
-    def offer_install(self, win, url):
+    def offer_install(self, win, url, pin=None):
+        """pin: the sha256 the file must have (from the gallery)."""
         ui.toast(win.toasts, "Getting the extension…")
 
         def work():
@@ -6447,18 +6860,24 @@ class App(Adw.Application):
                 text, err = Icons.get(url, 4_000_000)[0].decode("utf-8", "replace"), None
             except Exception as e:
                 text, err = None, str(e)
-            GLib.idle_add(lambda: self.ask_install(win, url, text, err) or False)
+            GLib.idle_add(lambda: self.ask_install(win, url, text, err, pin) or False)
         threading.Thread(target=work, daemon=True).start()
 
-    def ask_install(self, win, url, text, err):
+    def ask_install(self, win, url, text, err, pin=None, grew=None):
         if text is None:
             ui.toast(win.toasts, f"Couldn't get the extension: {err}")
+            return
+        if pin and hashlib.sha256(text.encode()).hexdigest() != pin:
+            ui.toast(win.toasts, "Not installed: it has changed since Glyde checked it. It comes back once the new version is checked")
             return
         path = urlparse(url).path
         kind = "style" if path.endswith(".css") or ("==UserStyle==" in text and "==UserScript==" not in text) else "script"
         meta = parse_meta(text, kind)
         if not meta:
             ui.toast(win.toasts, "That isn't a user script or user style")
+            return
+        if pin and ext_reach(meta)["outside"]:
+            ui.toast(win.toasts, "Not installed: it brings in code from elsewhere, which Glyde can't check")
             return
         name = meta1(meta, "name", os.path.basename(path))
         if kind == "style":
@@ -6483,20 +6902,24 @@ class App(Adw.Application):
         if meta.get("require"):
             lines.append(f"Brings in code from: {', '.join(sorted({host_of(u) for u in meta['require']}))}")
         lines.append("")
+        if grew:
+            lines.append("This version " + ", ".join(grew) + " than the one you have.")
+        if pin:
+            lines.append("From Glyde's gallery: this exact version was read and checked.")
         lines.append("It can read and change everything on those sites. Install only what you trust.")
         dlg = Adw.AlertDialog(heading=f"{'Update' if old else 'Install'} {name}?", body="\n".join(lines))
         dlg.add_response("cancel", "Cancel")
         dlg.add_response("install", "Update" if old else "Install")
         dlg.set_response_appearance("install", Adw.ResponseAppearance.SUGGESTED)
-        dlg.set_default_response("install")
+        dlg.set_default_response("cancel" if grew else "install")  # reaching further: Enter doesn't say yes
         dlg.set_close_response("cancel")
 
         def answered(d, res):
             if d.choose_finish(res) == "install":
-                self.install_ext(url, text, kind, meta, old, lambda ok, msg: ui.toast(win.toasts, msg))
+                self.install_ext(url, text, kind, meta, old, lambda ok, msg: ui.toast(win.toasts, msg), pin)
         dlg.choose(win, None, answered)
 
-    def install_ext(self, url, text, kind, meta, old, done):
+    def install_ext(self, url, text, kind, meta, old, done, pin=None):
         """Fetch what it @requires, then save it all and switch it on."""
         def work():
             req, res = [], {}
@@ -6513,13 +6936,17 @@ class App(Adw.Application):
             except Exception as e:
                 GLib.idle_add(lambda: done(False, f"Couldn't get what it needs: {e}") and False)
                 return
-            GLib.idle_add(lambda: self.save_ext(url, text, kind, meta, old, req, res, done) and False)
+            GLib.idle_add(lambda: self.save_ext(url, text, kind, meta, old, req, res, done, pin) and False)
         threading.Thread(target=work, daemon=True).start()
 
-    def save_ext(self, url, text, kind, meta, old, req, res, done):
+    def save_ext(self, url, text, kind, meta, old, req, res, done, pin=None):
         eid = old.id if old else hashlib.sha1(f"{kind}\n{meta1(meta, 'namespace')}\n{meta1(meta, 'name')}".encode()).hexdigest()[:12]
         rec = old.rec if old else {"id": eid, "kind": kind, "enabled": True, "installed": time.time()}
         rec.update(source=url if url.startswith("http") else rec.get("source", ""), updated=time.time())
+        if pin:
+            rec["gallery"] = pin  # updates only to versions the gallery has checked
+        else:
+            rec.pop("gallery", None)
         d = self.ext_dir()
         with open(os.path.join(d, eid + (".user.js" if kind == "script" else ".user.css")), "w", encoding="utf-8") as f:
             f.write(text)
@@ -6540,13 +6967,20 @@ class App(Adw.Application):
         else:
             done(True, f"{'Updated' if old else 'Installed'} {ext.name}. Reload a page to see it work.")
 
-    def check_ext_updates(self, finished):
+    def check_ext_updates(self, finished, win=None):
+        """Updates go in by themselves only when they reach no further than before; otherwise they're shown first.
+        Gallery extensions only move to a version the gallery has checked."""
         exts = list(self.exts.values())
 
         def work():
             found, bad = [], 0
             for e in exts:
                 url = meta1(e.meta, "downloadurl") or meta1(e.meta, "updateurl") or e.rec.get("source", "")
+                if e.rec.get("gallery"):
+                    g = gallery_entry(e.rec.get("source", ""))
+                    if not g or g["sha256"] == e.rec["gallery"]:
+                        continue  # nothing newer has been checked
+                    url = g["url"]
                 if not url.startswith("http"):
                     continue
                 try:
@@ -6555,11 +6989,24 @@ class App(Adw.Application):
                     bad += 1
                     continue
                 meta = parse_meta(text, e.kind)
-                if meta and version_key(meta1(meta, "version")) > version_key(e.version):
+                if e.rec.get("gallery"):
+                    if hashlib.sha256(text.encode()).hexdigest() != gallery_entry(e.rec.get("source", ""))["sha256"]:
+                        continue  # changed again since it was checked
+                elif not (meta and version_key(meta1(meta, "version")) > version_key(e.version)):
+                    continue
+                if meta:
                     found.append((url, text, meta, e))
             GLib.idle_add(lambda: apply(found, bad) or False)
 
         def apply(found, bad):
+            asks = [x for x in found if reach_grew(x[3].meta, x[2])]
+            found = [x for x in found if x not in asks]
+            for url, text, meta, e in asks:  # reaches further: shown and asked, never slipped in
+                if win:
+                    g = gallery_entry(e.rec.get("source", "")) if e.rec.get("gallery") else None
+                    self.ask_install(win, url, text, None, g["sha256"] if g else None, reach_grew(e.meta, meta))
+                else:
+                    bad += 1
             left = [len(found)]
             if not found:
                 finished(0, bad)
@@ -6568,7 +7015,8 @@ class App(Adw.Application):
                     left[0] -= 1
                     if not left[0]:
                         finished(len(found), bad)
-                self.install_ext(url, text, e.kind, meta, e, one)
+                g = gallery_entry(e.rec.get("source", "")) if e.rec.get("gallery") else None
+                self.install_ext(url, text, e.kind, meta, e, one, g["sha256"] if g else None)
         threading.Thread(target=work, daemon=True).start()
 
     def on_ext_message(self, tab, value, reply):
