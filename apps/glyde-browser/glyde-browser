@@ -1313,7 +1313,12 @@ EXT_WORLD = "glyde-ext"  # scripts with GM_* powers run here, out of reach of th
 # file): if its author changes it, Glyde won't install or update it until the new version has been read too.
 # Nothing that brings in code from elsewhere (@require, @resource): that code couldn't be checked the same way.
 # Entries: {"name", "kind": "script"|"style", "group", "what": plain words, "sites", "url": the file, "sha256", "page"}
-GALLERY = []
+# Checked 2026-12-12: no network use, no reading of what you type, only the named site.
+GALLERY = [
+    {"name": "Resize YT To Window Size", "kind": "script", "group": "YouTube", "what": "The video fills the window; scroll down for comments and the rest. W switches it on and off", "sites": "youtube.com", "url": "https://openuserjs.org/install/Zren/Resize_YT_To_Window_Size.user.js", "sha256": "54b5c463155d4c2aa7ea3dfa266ec36a08986c26cf1fcbc11ac49b2b419dec53", "page": "https://openuserjs.org/scripts/Zren/Resize_YT_To_Window_Size"},
+    {"name": "Wide GitHub", "kind": "script", "group": "GitHub", "what": "Code, issues and pull requests use the whole width of the window", "sites": "github.com", "url": "https://openuserjs.org/install/xthexder/Wide_GitHub.user.js", "sha256": "614b13ee906564615b360ad08505cc446e6672a8d76372d1c36bb0fbb8d8af07", "page": "https://openuserjs.org/scripts/xthexder/Wide_GitHub"},
+    {"name": "Gmail True Dark Mode", "kind": "style", "group": "Gmail", "what": "Finishes Gmail's own dark mode: menus, search, buttons and messages go dark too", "sites": "mail.google.com", "url": "https://userstyles.world/api/style/9050.user.css", "sha256": "affd1b096282ff3a15f7098dffa55021998598d1b569ec1ffd68098a93c68eb2", "page": "https://userstyles.world/style/9050"},
+]
 
 
 def gallery_entry(url):
