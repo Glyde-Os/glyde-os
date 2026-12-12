@@ -460,6 +460,12 @@ class Window(Adw.ApplicationWindow):
         keys.connect("key-pressed", self.on_key)
         self.add_controller(keys)
 
+        # sticks and discs: listed as soon as they're plugged in, opened when clicked (or right away)
+        self.vm = Gio.VolumeMonitor.get()
+        self.vm.connect("volume-added", self.on_volume_added)
+        for sig in ("volume-removed", "mount-added", "mount-removed"):
+            self.vm.connect(sig, lambda *a: GLib.idle_add(self.refresh_drives) and None)
+
         self.refresh_pc()
         self.refresh_drives()
         GLib.timeout_add_seconds(2, self.refresh_pc)
@@ -612,8 +618,76 @@ class Window(Adw.ApplicationWindow):
             self.uptime_l.set_label(uptime())
         return True
 
+    def unopened(self):
+        """Plugged in, not opened yet: USB sticks, memory cards, discs."""
+        out = []
+        for v in self.vm.get_volumes():
+            d = v.get_drive()
+            if v.get_mount() is not None or not v.can_mount() or d is None or not (d.is_removable() or d.is_media_removable()):
+                continue
+            out.append(dict(dev=v.get_identifier("unix-device") or v.get_name(), mnt=None, name=v.get_name() or "Drive",
+                            removable=True, vol=v))
+        return out
+
+    def mount_of(self, mnt):
+        for m in self.vm.get_mounts():
+            r = m.get_root().get_path()
+            if r and os.path.realpath(r) == os.path.realpath(mnt):
+                return m
+        return None
+
+    def on_volume_added(self, vm, v):
+        """Plugged in just now: opened at once, the way people expect a stick to behave."""
+        d = v.get_drive()
+        if v.get_mount() is None and v.can_mount() and d is not None and (d.is_removable() or d.is_media_removable()):
+            self.open_volume(v, go=False)
+        GLib.idle_add(self.refresh_drives)
+
+    def open_volume(self, v, go=True):
+        def done(v, res):
+            try:
+                v.mount_finish(res)
+            except GLib.Error as e:
+                if not e.matches(Gio.io_error_quark(), Gio.IOErrorEnum.FAILED_HANDLED):
+                    self.toast(f"Couldn't open {v.get_name()}: {e.message}")
+                return
+            self.refresh_drives()
+            m = v.get_mount()
+            path = m.get_root().get_path() if m else None
+            if go and path:
+                self.go(path)
+            elif path:
+                self.toast(f"{v.get_name()} is open")
+        v.mount(Gio.MountMountFlags.NONE, Gtk.MountOperation(parent=self), None, done)
+
+    def take_out(self, mnt, name):
+        """Finish writing, close it and, for a stick, power it down: then it can be pulled out."""
+        m = self.mount_of(mnt)
+        if m is None:
+            self.toast(f"{name} can't be removed from here")
+            return
+        cur = self.dir.get_path() if getattr(self, "dir", None) else None
+        if cur and (cur == mnt or cur.startswith(mnt.rstrip("/") + "/")):
+            self.go(GLib.get_home_dir())
+
+        def done(m, res):
+            try:
+                (m.eject_with_operation_finish if eject else m.unmount_with_operation_finish)(res)
+            except GLib.Error as e:
+                self.toast(f"{name} is still in use: close what is open on it, then try again" if e.matches(
+                    Gio.io_error_quark(), Gio.IOErrorEnum.BUSY) else f"Couldn't remove {name}: {e.message}")
+                return
+            self.toast(f"You can take {name} out now")
+            self.refresh_drives()
+        eject = m.can_eject()
+        op = Gtk.MountOperation(parent=self)
+        if eject:
+            m.eject_with_operation(Gio.MountUnmountFlags.NONE, op, None, done)
+        else:
+            m.unmount_with_operation(Gio.MountUnmountFlags.NONE, op, None, done)
+
     def refresh_drives(self):
-        ds = drives()
+        ds = drives() + self.unopened()
         sig = [(d["dev"], d["mnt"]) for d in ds]
         if sig != self.drive_sig:
             self.drive_sig = sig
@@ -642,11 +716,28 @@ class Window(Adw.ApplicationWindow):
                 sub.add_css_class("small")
                 v.append(sub)
                 btn.set_child(v)
-                btn.set_tooltip_text(f"{d['mnt']}  ({d['dev']})")
-                btn.connect("clicked", lambda b, m=d["mnt"]: self.go(m))
-                self.drive_box.append(btn)
+                row = Gtk.Box(spacing=2)
+                btn.set_hexpand(True)
+                row.append(btn)
+                if d["mnt"] is None:
+                    btn.set_tooltip_text(f"Click to open  ({d['dev']})")
+                    btn.connect("clicked", lambda b, vol=d["vol"]: self.open_volume(vol))
+                else:
+                    btn.set_tooltip_text(f"{d['mnt']}  ({d['dev']})")
+                    btn.connect("clicked", lambda b, m=d["mnt"]: self.go(m))
+                if d["removable"] and d["mnt"] is not None:
+                    out = Gtk.Button(icon_name="media-eject-symbolic", tooltip_text="Remove safely", valign=Gtk.Align.CENTER,
+                                     css_classes=["flat", "circular", "drive-out"])
+                    out.connect("clicked", lambda b, m=d["mnt"], n=d["name"]: self.take_out(m, n))
+                    row.append(out)
+                self.drive_box.append(row)
                 self.drive_rows.append((pct, bar, sub))
         for d, (pct, bar, sub) in zip(ds, self.drive_rows):
+            if d["mnt"] is None:
+                pct.set_label("")
+                bar.set(0)
+                sub.set_label("Not open yet: click to open")
+                continue
             frac = d["used"] / max(1, d["total"])
             pct.set_label(f"{frac * 100:.0f} %")
             bar.set(frac)
@@ -1777,6 +1868,8 @@ window.glyde-files { background: #0b0b0d; }
 button.drive { padding: 9px 10px; border-radius: 12px; }
 button.drive:hover { background: alpha(@A@, 0.07); }
 button.drive image { color: #a7a09a; }
+button.drive-out { min-width: 30px; min-height: 30px; padding: 0; color: #a7a09a; }
+button.drive-out:hover { color: #e8e4e0; background: alpha(@A@, 0.12); }
 .drive-name { font-weight: 600; }
 .places > row { padding: 7px 10px; }
 .places > row image { color: #a7a09a; }
