@@ -39,7 +39,7 @@ import time
 import urllib.error
 import urllib.request
 from html.parser import HTMLParser
-from urllib.parse import quote, quote_plus, unquote, urljoin, urlparse
+from urllib.parse import parse_qs, quote, quote_plus, unquote, urljoin, urlparse, urlunparse
 
 sys.path[:0] = [os.path.join(os.path.dirname(os.path.realpath(__file__)), ".."), "/usr/local/lib/glyde"]
 import glyde_ui as ui  # noqa: E402
@@ -66,7 +66,7 @@ DEFAULTS = {"search": "duckduckgo", "home": "", "restore": True, "shields": True
             "zoom": 1.0, "downloads": "", "axel": True, "bookmarks_bar": True,
             "home_button": True, "https_only": True, "fingerprint": True, "cookie_popups": True, "clear_on_close": False,
             "dark_pages": True, "passwords": True, "safe_sites": True,
-            "theme": "night", "accent": ""}
+            "theme": "night", "accent": "", "addons": []}
 PREFS = dict(DEFAULTS)  # the person's settings, read from settings.json at start
 
 
@@ -1321,6 +1321,312 @@ GALLERY = [
 ]
 
 
+# ---------------------------------------------------------------------- Glyde's own add-ons
+# Made and checked here, shipped inside the browser: nothing is downloaded, so nobody can swap their code.
+# Each says plainly what it touches. Off until added in the Add-ons store.
+ADDONS = [
+    {"id": "calm-youtube", "name": "Calm YouTube", "icon": "video-x-generic-symbolic", "sites": "youtube.com",
+     "what": "Hides Shorts, the suggestions beside a video and the ones that cover its end. Shorts links open as ordinary videos."},
+    {"id": "clean-links", "name": "Link Cleaner", "icon": "insert-link-symbolic", "sites": "every site",
+     "what": "Takes tracking tags (utm_, fbclid, gclid and more) off links before you open or copy them, so sites can't "
+             "see where you came from."},
+    {"id": "old-reddit", "name": "Old Reddit", "icon": "chat-message-new-symbolic", "sites": "reddit.com",
+     "what": "Reddit opens as old.reddit.com: lighter, faster, no app nagging. Reddit only shows it to people signed in; "
+             "until you are, you get the new look."},
+    {"id": "reader", "name": "Reading View", "icon": "x-office-document-symbolic", "sites": "the page you ask, when you ask",
+     "what": "A button in the address bar on articles: only the text and its pictures, in Glyde's colours. Ctrl+Alt+R."},
+]
+ADDON_IDS = {a["id"] for a in ADDONS}
+ADDON_WORLD = "glyde-addon"  # out of reach of the page's own JavaScript
+
+
+def addon_on(aid):
+    return aid in (PREFS.get("addons") or [])
+
+
+# tags that only say where a click came from; "si" only where it's a share tag, elsewhere it can mean anything
+TRACKING = ("utm_[a-z_]+|fbclid|gclid|gclsrc|dclid|gbraid|wbraid|msclkid|yclid|twclid|ttclid|li_fat_id|igshid|igsh|"
+            "mc_eid|_hsenc|_hsmi|mkt_tok|oly_anon_id|oly_enc_id|vero_id|vero_conv|rb_clickid|srsltid|_gl|wickedid|"
+            "ref_src|ref_url|s_kwcid|ef_id|epik|sc_cid")
+TRACKING_RE = re.compile(f"^(?:{TRACKING})$", re.I)
+SI_HOSTS = ("youtube.com", "youtu.be", "spotify.com")
+
+
+def clean_link(uri):
+    """The address without its tracking tags; the same string when it has none."""
+    if not uri.startswith(("http://", "https://")) or "?" not in uri:
+        return uri
+    head, _, rest = uri.partition("?")
+    query, hashmark, frag = rest.partition("#")
+    host = host_of(uri)
+    si = any(host == h or host.endswith("." + h) for h in SI_HOSTS)
+    keep = [p for p in query.split("&") if p and not (TRACKING_RE.match(unquote(p.split("=", 1)[0]))
+                                                       or (si and p.split("=", 1)[0] == "si"))]
+    if len(keep) == len([p for p in query.split("&") if p]):
+        return uri
+    return head + ("?" + "&".join(keep) if keep else "") + hashmark + frag
+
+
+REDDIT_NEW = ("www.reddit.com", "reddit.com", "new.reddit.com", "np.reddit.com")
+REDDIT_KEEP = re.compile(r"^/(media|gallery|poll|chat|settings|notifications|appeal|coins|premium|answers)(/|$)|/s/")
+
+
+ADDON_STATE = {"reddit_out": False}  # Reddit sent us to sign in for its old look: new look until we have
+REDDIT_WALL = re.compile(r"^https://old\.reddit\.com/login/?\?(?:.*&)?reason=lor")
+
+
+def reddit_wall_back(uri):
+    """Where Reddit's sign-in wall was going, on the ordinary site."""
+    dest = (parse_qs(urlparse(uri).query).get("dest") or [""])[0]
+    p = urlparse(dest)
+    if p.scheme == "https" and (p.hostname or "") in REDDIT_NEW + ("old.reddit.com",):
+        return urlunparse(p._replace(netloc="www.reddit.com"))
+    return "https://www.reddit.com/"
+
+
+def old_reddit(uri):
+    p = urlparse(uri)
+    if ADDON_STATE["reddit_out"] or p.scheme != "https" or (p.hostname or "") not in REDDIT_NEW or REDDIT_KEEP.search(p.path or "/"):
+        return uri
+    return urlunparse(p._replace(netloc="old.reddit.com"))
+
+
+SHORTS_RE = re.compile(r"^https://(?:www\.|m\.)?youtube\.com/shorts/([\w-]{6,})/?(?:\?.*)?$")
+
+
+def addon_rewrite(uri):
+    """Where an address really goes, with the add-ons that are on."""
+    out = uri
+    if addon_on("clean-links"):
+        out = clean_link(out)
+    if addon_on("old-reddit"):
+        out = old_reddit(out)
+    if addon_on("calm-youtube") and (m := SHORTS_RE.match(out)):
+        out = "https://www.youtube.com/watch?v=" + m.group(1)
+    return out
+
+
+# links are fixed as the pointer reaches them, before anything is sent; what was typed is fixed by Glyde itself
+LINKS_JS = r"""
+(() => {
+  if (window.__glydeLinks) return; window.__glydeLinks = 1;
+  const CLEAN = %CLEAN%, OLD = %OLD%;
+  const T = new RegExp('^(?:%TRACKING%)$', 'i');
+  const SI = /(^|\.)(youtube\.com|youtu\.be|spotify\.com)$/i;
+  const KEEP = /^\/(media|gallery|poll|chat|settings|notifications|appeal|coins|premium|answers)(\/|$)|\/s\//;
+  const fix = (href) => {
+    let u; try { u = new URL(href); } catch (e) { return href; }
+    if (!/^https?:$/.test(u.protocol)) return href;
+    let changed = false;
+    if (CLEAN && u.search) {
+      const keep = u.search.slice(1).split('&').filter(p => {
+        if (!p) return false;
+        let k = p.split('=')[0]; try { k = decodeURIComponent(k); } catch (e) {}
+        return !(T.test(k) || (k === 'si' && SI.test(u.hostname)));
+      });
+      const s = keep.length ? '?' + keep.join('&') : '';
+      if (s !== u.search) { u.search = s; changed = true; }
+    }
+    if (OLD && u.protocol === 'https:' && /^(www\.|new\.|np\.)?reddit\.com$/i.test(u.hostname) && !KEEP.test(u.pathname)) {
+      u.hostname = 'old.reddit.com'; changed = true;
+    }
+    return changed ? u.href : href;
+  };
+  const on = (e) => {
+    for (const el of (e.composedPath ? e.composedPath() : [e.target])) {
+      if (el instanceof HTMLAnchorElement && el.href) {
+        const n = fix(el.href);
+        if (n !== el.href) el.href = n;
+        return;
+      }
+    }
+  };
+  for (const t of ['pointerdown', 'mousedown', 'auxclick', 'click', 'contextmenu', 'focusin', 'keydown']) addEventListener(t, on, true);
+  if (CLEAN && window.top === window) {
+    const n = fix(location.href);
+    if (n !== location.href) try { history.replaceState(history.state, '', n); } catch (e) {}
+  }
+})();
+"""
+
+CALM_YT_CSS = """
+ytd-reel-shelf-renderer, ytd-rich-shelf-renderer[is-shorts], ytd-rich-section-renderer:has(ytd-rich-shelf-renderer[is-shorts]),
+ytd-rich-item-renderer:has(a[href^="/shorts/"]), ytd-video-renderer:has(a[href^="/shorts/"]),
+ytd-grid-video-renderer:has(a[href^="/shorts/"]), grid-shelf-view-model:has(a[href^="/shorts/"]),
+ytm-shorts-lockup-view-model, ytm-shorts-lockup-view-model-v2, ytd-reel-video-renderer,
+ytd-guide-entry-renderer:has(a[href^="/shorts"]), ytd-mini-guide-entry-renderer:has(a[href^="/shorts"]),
+ytd-guide-entry-renderer:has(a[title="Shorts"]), ytd-mini-guide-entry-renderer[aria-label="Shorts"],
+ytd-mini-guide-entry-renderer:has(a[title="Shorts"]),
+ytd-pivot-bar-item-renderer:has([tab-identifier="FEshorts"]),
+yt-tab-shape[tab-title="Shorts"],
+ytd-watch-flexy #secondary #related, ytd-watch-next-secondary-results-renderer,
+.ytp-endscreen-content, .ytp-ce-element, .ytp-fullscreen-grid, .ytp-fullscreen-grid-stills-container,
+.ytp-autonav-endscreen-countdown-overlay, .ytp-endscreen-previous, .ytp-endscreen-next, .ytp-pause-overlay {
+  display: none !important; }
+"""
+# YouTube changes page without loading one: a Shorts address it lands on becomes the ordinary video
+CALM_YT_JS = r"""
+(() => {
+  if (window.__glydeCalm) return; window.__glydeCalm = 1;
+  const go = () => {
+    const m = location.pathname.match(/^\/shorts\/([\w-]{6,})/);
+    if (m) location.replace('/watch?v=' + m[1]);
+  };
+  go();
+  document.addEventListener('yt-navigate-finish', go);
+  addEventListener('popstate', go);
+})();
+"""
+
+# is there an article here? Counted, not read: nothing leaves the page
+READABLE_JS = r"""
+(() => {
+  let n = 0;
+  for (const p of document.querySelectorAll('article p, main p, p')) {
+    const t = (p.textContent || '').trim();
+    if (t.length >= 80 && !p.closest('nav, aside, footer, form, [role="navigation"], [role="complementary"]')) n += t.length;
+    if (n > 1400) return true;
+  }
+  return false;
+})()
+"""
+
+READER_JS = r"""
+(() => {
+  const was = document.getElementById('glyde-reader-host');
+  if (was) { if (was.__close) was.__close(); else was.remove(); return 'closed'; }
+  const SKIP = /comment|share|social|related|promo|advert|sponsor|newsletter|subscribe|sidebar|footer|navbar|menu|cookie|popup|banner|outbrain|taboola|recommend|signup|paywall/i;
+  const DROP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'IFRAME', 'FORM', 'BUTTON', 'INPUT', 'SELECT', 'TEXTAREA', 'NAV',
+                        'ASIDE', 'FOOTER', 'SVG', 'CANVAS', 'OBJECT', 'EMBED', 'TEMPLATE', 'DIALOG', 'LINK', 'META']);
+  const KEEP = new Set(['P', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'UL', 'OL', 'LI', 'BLOCKQUOTE', 'PRE', 'CODE', 'EM', 'STRONG',
+                        'B', 'I', 'U', 'S', 'SUB', 'SUP', 'MARK', 'SMALL', 'A', 'IMG', 'FIGURE', 'FIGCAPTION', 'BR', 'HR',
+                        'TABLE', 'THEAD', 'TBODY', 'TR', 'TD', 'TH', 'CAPTION', 'DL', 'DT', 'DD', 'Q', 'CITE', 'TIME', 'ABBR']);
+  const hidden = (el) => el.getClientRects().length === 0 && el.tagName !== 'BR';
+  const boring = (el) => {
+    const s = (el.id || '') + ' ' + (typeof el.className === 'string' ? el.className : '') + ' ' + (el.getAttribute('role') || '');
+    return SKIP.test(s) && !/article|content|body|story|post-?text|entry/i.test(s);
+  };
+  // the box with the most real paragraphs in it
+  const score = new Map();
+  for (const p of document.querySelectorAll('p, pre, blockquote')) {
+    const len = (p.textContent || '').trim().length;
+    if (len < 40 || p.closest('nav, aside, footer, form, [role="navigation"], [role="complementary"]') || hidden(p)) continue;
+    let el = p.parentElement, w = 1;
+    for (let up = 0; el && up < 3; up++, el = el.parentElement, w /= 2) score.set(el, (score.get(el) || 0) + len * w);
+  }
+  let best = null, top = 0;
+  for (const [el, s] of score) if (s > top) { best = el; top = s; }
+  const art = document.querySelector('article');
+  if (art && best && !art.contains(best) && (art.textContent || '').length > 1200) best = art;
+  if (!best || top < 500) return 'none';
+  const base = document.baseURI;
+  const safe = (u) => { try { const x = new URL(u, base); return /^https?:$/.test(x.protocol) ? x.href : null; } catch (e) { return null; } };
+  const meta = (sel) => { const m = document.querySelector(sel); return m ? (m.getAttribute('content') || '').trim() : ''; };
+  const title = meta('meta[property="og:title"]') || (document.querySelector('h1') || {}).textContent || document.title || '';
+  const by = meta('meta[name="author"]');
+  const site = meta('meta[property="og:site_name"]') || location.hostname.replace(/^www\./, '');
+  // a fresh copy built from the page's words: no page styles, scripts or event handlers come along
+  const copy = (src, into, depth) => {
+    for (const n of src.childNodes) {
+      if (n.nodeType === 3) { into.appendChild(document.createTextNode(n.nodeValue)); continue; }
+      if (n.nodeType !== 1 || depth > 40) continue;
+      const tag = n.tagName.toUpperCase();
+      if (DROP.has(tag) || (tag !== 'IMG' && hidden(n)) || (n !== best && boring(n))) continue;
+      if (tag === 'IMG') {
+        const s = safe(n.currentSrc || n.getAttribute('data-src') || n.src || '');
+        if (s && (n.naturalWidth || 200) >= 80) {
+          const i = document.createElement('img'); i.src = s; i.alt = n.alt || ''; i.loading = 'lazy'; into.appendChild(i);
+        }
+        continue;
+      }
+      if (tag === 'PICTURE') { const i = n.querySelector('img'); if (i) copy({ childNodes: [i] }, into, depth + 1); continue; }
+      if (/^H1$/.test(tag) && (n.textContent || '').trim() === title.trim()) continue;
+      let out;
+      if (KEEP.has(tag)) {
+        out = document.createElement(tag.toLowerCase());
+        if (tag === 'A') { const h = safe(n.getAttribute('href') || ''); if (h) { out.href = h; out.rel = 'noreferrer'; } }
+        if (tag === 'TD' || tag === 'TH') { for (const a of ['colspan', 'rowspan']) if (n.hasAttribute(a)) out.setAttribute(a, n.getAttribute(a)); }
+      } else {
+        out = document.createElement('div');
+      }
+      copy(n, out, depth + 1);
+      if (out.tagName === 'DIV' && !out.textContent.trim() && !out.querySelector('img')) continue;
+      into.appendChild(out);
+    }
+  };
+  const body = document.createElement('div');
+  copy(best, body, 0);
+  if (body.textContent.trim().length < 300) return 'none';
+
+  const host = document.createElement('div');
+  host.id = 'glyde-reader-host';
+  host.style.cssText = 'all: initial; position: fixed; inset: 0; z-index: 2147483647;';
+  const root = host.attachShadow({ mode: 'closed' });
+  const style = document.createElement('style');
+  style.textContent = %CSS%;
+  root.appendChild(style);
+  const scroll = document.createElement('div'); scroll.className = 'scroll';
+  const bar = document.createElement('div'); bar.className = 'bar';
+  const mk = (label, tip, fn) => { const b = document.createElement('button'); b.textContent = label; b.title = tip; b.onclick = fn; bar.appendChild(b); return b; };
+  let size = 20;
+  const page = document.createElement('article');
+  mk('A−', 'Smaller text', () => { size = Math.max(14, size - 2); page.style.fontSize = size + 'px'; });
+  mk('A+', 'Bigger text', () => { size = Math.min(32, size + 2); page.style.fontSize = size + 'px'; });
+  mk('✕  Close', 'Back to the page (Esc)', () => close());
+  const h = document.createElement('h1'); h.textContent = title.trim();
+  const sub = document.createElement('div'); sub.className = 'sub';
+  const words = body.textContent.trim().split(/\s+/).length;
+  sub.textContent = [site, by, Math.max(1, Math.round(words / 230)) + ' min read'].filter(Boolean).join('  ·  ');
+  page.appendChild(sub); page.appendChild(h); page.appendChild(body);
+  scroll.appendChild(bar); scroll.appendChild(page);
+  root.appendChild(scroll);
+
+  const html = document.documentElement;
+  const dark = html.classList.contains('glyde-native-dark'), over = html.style.overflow;
+  html.classList.add('glyde-native-dark');  // Glyde's dark mode would turn these colours inside out
+  html.style.overflow = 'hidden';
+  const key = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } };
+  addEventListener('keydown', key, true);
+  const close = () => {
+    removeEventListener('keydown', key, true);
+    host.remove();
+    if (!dark) html.classList.remove('glyde-native-dark');
+    html.style.overflow = over;
+  };
+  host.__close = close;
+  html.appendChild(host);
+  scroll.tabIndex = -1; scroll.focus();
+  return 'open';
+})()
+"""
+
+READER_CSS = """
+:host { all: initial; }
+.scroll { position: fixed; inset: 0; overflow-y: auto; background: #0b0b0d; color: #dcdce2; outline: none;
+  font-family: "Noto Serif", "Source Serif 4", Georgia, serif; }
+.bar { position: sticky; top: 0; display: flex; justify-content: flex-end; gap: 6px; padding: 12px 18px;
+  background: linear-gradient(#0b0b0d 60%, transparent); }
+.bar button { font: 600 13px "Inter", "Cantarell", sans-serif; color: #c8c8d0; background: #1c1c22; border: 1px solid #2a2a32;
+  border-radius: 8px; padding: 6px 12px; cursor: pointer; }
+.bar button:hover { color: #fff; border-color: @A@; }
+article { max-width: 40em; margin: 0 auto; padding: 8px 28px 120px; font-size: 20px; line-height: 1.7; }
+.sub { font: 500 13px "Inter", "Cantarell", sans-serif; letter-spacing: .04em; color: #8a8a96; text-transform: uppercase; }
+h1 { font-size: 2em; line-height: 1.2; margin: .3em 0 1em; color: #f2f2f6; }
+h2, h3, h4, h5, h6 { line-height: 1.3; color: #ececf2; margin: 1.6em 0 .5em; }
+p { margin: 0 0 1.1em; }
+a { color: @A@; text-decoration: underline; text-underline-offset: 3px; }
+a:not([href]) { color: inherit; text-decoration: none; }
+img { display: block; max-width: 100%; height: auto; margin: 1.4em auto; border-radius: 6px; }
+figcaption { font: 14px/1.5 "Inter", "Cantarell", sans-serif; color: #8a8a96; margin: -.8em 0 1.4em; text-align: center; }
+blockquote { margin: 1.2em 0; padding: .2em 0 .2em 1.1em; border-left: 3px solid @A@; color: #c4c4cc; }
+pre, code { font-family: "JetBrains Mono", "Fira Code", monospace; font-size: .85em; }
+pre { background: #15151a; padding: 1em; border-radius: 8px; overflow-x: auto; }
+table { border-collapse: collapse; margin: 1.2em 0; font-size: .9em; }
+td, th { border: 1px solid #2a2a32; padding: .4em .6em; }
+hr { border: 0; border-top: 1px solid #2a2a32; margin: 2em 0; }
+"""
+
+
 def gallery_entry(url):
     return next((g for g in GALLERY if g["url"] == url), None)
 
@@ -2483,6 +2789,8 @@ class Tab:
         self.ucm.register_script_message_handler("glydepass", PW_WORLD)
         self.ucm.connect("script-message-received::glydepass", self.on_pass)
         self.pw_doc = ""  # the site on show, as passwords know it
+        self.readable = False  # an article Reading View can show
+        self.nav_post = None  # an address a form is sending to: never re-sent as a plain load
         self.pw_form = False  # it has a password field
         self.pw_user = self.pw_sub = self.pw_offer = None  # a name typed a page ago; what was just sent; what to ask about
         self.dark = self.dark_forced = False  # dark mode is on for what's loaded
@@ -2523,6 +2831,7 @@ class Tab:
         return self.view.get_title() or host_of(u) or "New page"
 
     def load(self, uri):
+        uri = addon_rewrite(uri)
         self.pending = None
         self.apply_shields(host_of(uri))
         self.apply_dark(uri, early=True)
@@ -2967,7 +3276,10 @@ class Window(Adw.ApplicationWindow):
         key_pop.connect("show", self.fill_key_popover)
         self.g_key = Gtk.MenuButton(icon_name="dialog-password-symbolic", css_classes=["flat", "gauge", "moon"], popover=key_pop,
                                     tooltip_text="Passwords for this site", visible=False)
-        for w in (self.g_priv, self.g_zoom, self.g_stats, self.g_shield, self.g_key, self.g_dark):
+        self.g_read = Gtk.Button(icon_name="x-office-document-symbolic", css_classes=["flat", "gauge", "moon"],
+                                 tooltip_text="Reading view (Ctrl+Alt+R)", visible=False)
+        self.g_read.connect("clicked", lambda b: self.toggle_reader())
+        for w in (self.g_priv, self.g_zoom, self.g_stats, self.g_shield, self.g_read, self.g_key, self.g_dark):
             gauges.append(w)
 
         self.axel_btn = Gtk.Button(label="AXEL", css_classes=["flat", "axel-btn"], tooltip_text="Ask AXEL about this page (Ctrl+J)",
@@ -3005,8 +3317,9 @@ class Window(Adw.ApplicationWindow):
                                       ("Import Bookmarks…", "win.import-bookmarks", None)))
         menu.append_section(None, sec(("Find in Page", "win.find", "<Ctrl>f"), ("Zoom In", "win.zoom-in", "<Ctrl>plus"),
                                       ("Zoom Out", "win.zoom-out", "<Ctrl>minus"), ("Dark Mode", "win.dark", "<Ctrl><Shift>d"),
+                                      ("Reading View", "win.reader", "<Ctrl><Alt>r"),
                                       ("Full Screen", "win.fullscreen", "F11")))
-        menu.append_section(None, sec(("Shields for This Site", "win.shields", None), ("Extensions", "win.extensions", None), ("Open Downloads", "win.downloads", None),
+        menu.append_section(None, sec(("Shields for This Site", "win.shields", None), ("Add-ons", "win.extensions", "<Ctrl><Shift>x"), ("Open Downloads", "win.downloads", None),
                                       ("Clear Browsing Data…", "win.clear", None), ("Page Inspector", "win.inspect", "F12")))
         menu.append_section(None, sec(("Settings", "win.settings", "<Ctrl>comma")))
         return menu
@@ -3019,7 +3332,7 @@ class Window(Adw.ApplicationWindow):
             ("bookmarks", self.toggle_bookmarks),
             ("import-bookmarks", self.import_bookmarks_open),
             ("bookmarks-bar", lambda: self.app.set_pref("bookmarks_bar", not PREFS["bookmarks_bar"])), ("axel", self.toggle_axel),
-            ("find", self.show_find), ("dark", self.toggle_dark), ("zoom-in", lambda: self.step_zoom(1)), ("zoom-out", lambda: self.step_zoom(-1)),
+            ("find", self.show_find), ("dark", self.toggle_dark), ("reader", self.toggle_reader), ("zoom-in", lambda: self.step_zoom(1)), ("zoom-out", lambda: self.step_zoom(-1)),
             ("fullscreen", self.toggle_fullscreen), ("shields", self.toggle_shields),
             ("downloads", lambda: Gtk.FileLauncher.new(Gio.File.new_for_path(self.app.downloads_dir())).launch(self, None, None, None)),
             ("clear", self.clear_data), ("settings", lambda: self.open_settings()), ("extensions", lambda: self.open_settings("extensions")), ("inspect", lambda: self.active and self.active.view.get_inspector().show()),
@@ -3379,6 +3692,7 @@ class Window(Adw.ApplicationWindow):
     def update_gauges(self, tab):
         if tab is not self.active:
             return
+        self.g_read.set_visible(addon_on("reader") and tab.readable)
         web = tab.uri().startswith(("http://", "https://"))
         if tab.shields is False:
             self.g_shield.set_label("SHIELDS OFF")
@@ -3550,7 +3864,22 @@ class Window(Adw.ApplicationWindow):
     def on_load_changed(self, tab, event):
         v = tab.view
         uri = v.get_uri() or ""
+        if event in (WebKit.LoadEvent.STARTED, WebKit.LoadEvent.REDIRECTED) and addon_on("old-reddit") and REDDIT_WALL.match(uri):
+            ADDON_STATE["reddit_out"] = True
+            self.app.extensions_changed()
+            v.stop_loading()
+            back = reddit_wall_back(uri)
+            GLib.idle_add(lambda: tab.load(back) and False)
+            ui.toast(self.toasts, "Reddit only shows its old look to people signed in. Sign in and Old Reddit comes back.")
+            return
+        if event in (WebKit.LoadEvent.STARTED, WebKit.LoadEvent.REDIRECTED) and uri != tab.nav_post:
+            fixed = addon_rewrite(uri)  # an add-on sends this address elsewhere (old Reddit, a Short as a video)
+            if fixed != uri:
+                v.stop_loading()
+                GLib.idle_add(lambda: tab.load(fixed) and False)
+                return
         if event == WebKit.LoadEvent.STARTED:
+            tab.readable = False
             if uri != tab.tls_stopped:
                 tab.tls_stopped = None
             tab.blocked = tab.ms = tab.reqs = 0
@@ -3580,6 +3909,11 @@ class Window(Adw.ApplicationWindow):
                 self.app.store.visit(uri)
         elif event == WebKit.LoadEvent.FINISHED:
             tab.asked_http = None
+            if ADDON_STATE["reddit_out"] and (host_of(uri) == "reddit.com" or host_of(uri).endswith(".reddit.com")):
+                self.reddit_signed_in(v)
+            if addon_on("reader") and uri.startswith(("http://", "https://")):
+                v.evaluate_javascript(READABLE_JS, -1, ADDON_WORLD, None, None,
+                                      lambda o, r, u=uri: self.on_readable(tab, u, o, r))
             GLib.timeout_add(700, lambda: tab.snapshot() or False)
             self.app.save_session()
         if tab is self.active:
@@ -3587,6 +3921,48 @@ class Window(Adw.ApplicationWindow):
             self.fwd.set_sensitive(v.can_go_forward())
             self.show_security()
             self.update_gauges(tab)
+
+    def reddit_signed_in(self, view):
+        """Old Reddit was paused for want of an account: back on once Reddit knows who you are."""
+        cm = view.get_network_session().get_cookie_manager()
+
+        def got(m, res):
+            try:
+                names = {c.get_name() for c in m.get_cookies_finish(res)}
+            except GLib.Error:
+                return
+            if "reddit_session" in names and ADDON_STATE["reddit_out"]:
+                ADDON_STATE["reddit_out"] = False
+                self.app.extensions_changed()
+                ui.toast(self.toasts, "You're signed in to Reddit: Old Reddit is back from your next page")
+        cm.get_cookies("https://old.reddit.com/", None, got)
+
+    def on_readable(self, tab, uri, view, res):
+        try:
+            ok = view.evaluate_javascript_finish(res).to_boolean()
+        except GLib.Error:
+            ok = False
+        if view.get_uri() == uri:
+            tab.readable = ok
+            self.update_gauges(tab)
+
+    def toggle_reader(self):
+        tab = self.active
+        if not addon_on("reader"):
+            ui.toast(self.toasts, "Add Reading View in Add-ons first")
+            return
+        if not tab or not tab.uri().startswith(("http://", "https://")):
+            return
+        src = READER_JS.replace("%CSS%", json.dumps(paint(READER_CSS)))
+
+        def done(view, res):
+            try:
+                r = view.evaluate_javascript_finish(res).to_string()
+            except GLib.Error:
+                r = "none"
+            if r == "none":
+                ui.toast(self.toasts, "There's no article on this page to read")
+        tab.view.evaluate_javascript(src, -1, ADDON_WORLD, None, None, done)
 
     def insecure_stop(self, tab, uri):
         """HTTPS-only: the secure version of a site didn't work. Say so, and let the driver decide."""
@@ -3668,6 +4044,8 @@ class Window(Adw.ApplicationWindow):
                 if http.startswith("http://"):
                     self.app.allow_http(host_of(http), lambda: tab.load(http))
                 return True
+            if kind == T.NAVIGATION_ACTION and (action.get_request().get_http_method() or "GET") != "GET":
+                tab.nav_post = uri
             p = urlparse(uri)
             if kind == T.NAVIGATION_ACTION and p.scheme in ("http", "https", "file") and p.path.endswith((".user.js", ".user.css")):
                 decision.ignore()
@@ -3965,6 +4343,8 @@ class Window(Adw.ApplicationWindow):
             (True, False, False, Gdk.KEY_q): lambda: self.app.quit(),  # quit: every window, as other browsers do
             (True, True, False, Gdk.KEY_d): self.toggle_dark,
             (True, False, False, Gdk.KEY_j): self.toggle_axel,
+            (True, False, True, Gdk.KEY_r): self.toggle_reader,
+            (True, True, False, Gdk.KEY_x): lambda: self.open_settings("extensions"),
             (True, False, False, Gdk.KEY_f): self.show_find,
             (True, False, False, Gdk.KEY_r): lambda: self.active.view.reload(),
             (False, False, False, Gdk.KEY_F5): lambda: self.active.view.reload(),
@@ -5247,6 +5627,57 @@ class Window(Adw.ApplicationWindow):
         GLib.timeout_add_seconds(45, lambda: (cb.set_content(None) if cb.get_content() is what else None) and False)
         ui.toast(self.toasts, "Password copied; it leaves the clipboard in 45 seconds")
 
+    def addon_cards(self, items, kind):
+        """The store: a card for each add-on, with what it does, where it works, and Add or Remove."""
+        app = self.app
+        flow = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, min_children_per_line=1, max_children_per_line=2,
+                           column_spacing=10, row_spacing=10, homogeneous=True)
+        for icon, name, by, sites, what, ref in items:
+            card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, css_classes=["addon-card"])
+            top = Gtk.Box(spacing=12)
+            top.append(Gtk.Image(icon_name=icon, pixel_size=28, css_classes=["addon-icon"], valign=Gtk.Align.START))
+            col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, hexpand=True)
+            col.append(Gtk.Label(label=name, xalign=0, css_classes=["qtile-title"]))
+            col.append(Gtk.Label(label=f"By {by}", xalign=0, css_classes=["addon-by"]))
+            top.append(col)
+            btn = Gtk.Button(valign=Gtk.Align.START)
+            top.append(btn)
+            card.append(top)
+            card.append(Gtk.Label(label=what, xalign=0, yalign=0, wrap=True, vexpand=True, css_classes=["qtile-text"]))
+            card.append(Gtk.Label(label="Works on " + sites, xalign=0, wrap=True, css_classes=["addon-where"]))
+
+            if kind == "glyde":
+                def show(btn=btn, aid=ref, card=card):
+                    on = addon_on(aid)
+                    btn.set_label("Remove" if on else "Add")
+                    btn.set_css_classes(["pill", "addon-btn"] + ([] if on else ["add"]))
+                    (card.add_css_class if on else card.remove_css_class)("on")
+
+                def flip(b, aid=ref, name=name, show=show):
+                    on = not addon_on(aid)
+                    app.set_addon(aid, on)
+                    show()
+                    ui.toast(self.toasts, f"{name} added: it works on pages you open now" if on else f"{name} removed")
+                btn.connect("clicked", flip)
+                show()
+            else:
+                have = {e.rec.get("source") for e in app.exts.values()}
+                if ref["url"] in have:
+                    btn.set_label("Installed")
+                    btn.set_sensitive(False)
+                    btn.set_css_classes(["pill", "addon-btn"])
+                    card.add_css_class("on")
+                else:
+                    btn.set_label("Install")
+                    btn.set_css_classes(["pill", "addon-btn", "add"])
+                    btn.connect("clicked", lambda b, it=ref: app.offer_install(self, it["url"], it["sha256"]))
+                link = Gtk.Button(label="Its page", css_classes=["flat", "addon-link"], halign=Gtk.Align.START)
+                link.connect("clicked", lambda b, u=ref["page"]: (self.settings_dlg.close() if getattr(self, "settings_dlg", None) else None,
+                                                                  self.new_tab(u)))
+                card.append(link)
+            flow.append(card)
+        return flow
+
     def build_look_page(self, dlg):
         app = self.app
         page = Adw.PreferencesPage(title="Look", icon_name="applications-graphics-symbolic", name="look")
@@ -5550,6 +5981,7 @@ class Window(Adw.ApplicationWindow):
     def open_settings(self, show=None):
         app = self.app
         dlg = SettingsShell(self)
+        self.settings_dlg = dlg
         syncs = {}  # a setting's tile and its switch row move together
 
         def sync(key, value, source):
@@ -5770,8 +6202,20 @@ class Window(Adw.ApplicationWindow):
         dlg.add(page)
 
         # -------- extensions
-        page = Adw.PreferencesPage(title="Extensions", icon_name="application-x-addon-symbolic", name="extensions")
-        g = Adw.PreferencesGroup(title="Installed", description="Scripts change how sites work, styles how they look.")
+        page = Adw.PreferencesPage(title="Add-ons", icon_name="application-x-addon-symbolic", name="extensions")
+        g = Adw.PreferencesGroup(title="Made by Glyde", description="Built into the browser: nothing is downloaded, so their "
+                                 "code can't be swapped. Add one and it works straight away.")
+        g.add(self.addon_cards([(a["icon"], a["name"], "Glyde", a["sites"], a["what"], a["id"]) for a in ADDONS], "glyde"))
+        page.add(g)
+        if GALLERY:
+            g = Adw.PreferencesGroup(title="Checked from the web", description="Picked by hand from OpenUserJS and "
+                                     "UserStyles.world. Each one's code was read before it was listed, and only that exact "
+                                     "version installs.")
+            g.add(self.addon_cards([("application-x-addon-symbolic", it["name"],
+                                     "UserStyles.world" if "userstyles.world" in it["url"] else "OpenUserJS",
+                                     it["sites"], it["what"], it) for it in GALLERY], "web"))
+            page.add(g)
+        g = Adw.PreferencesGroup(title="Installed from the web", description="Scripts change how sites work, styles how they look.")
         tools = Gtk.Box(spacing=6)
         upd = Gtk.Button(label="Check for Updates", css_classes=["flat"])
 
@@ -5815,25 +6259,10 @@ class Window(Adw.ApplicationWindow):
             row.add_suffix(sw)
             g.add(row)
         if not app.exts:
-            g.add(Adw.ActionRow(title="No extensions yet", subtitle="Find one on the sites below and press its Install button: "
-                                "Glyde shows what it does and asks you first."))
+            g.add(Adw.ActionRow(title="None yet", subtitle="Install one from the cards above, or find one on the sites below."))
         page.add(g)
-        if GALLERY:
-            g = Adw.PreferencesGroup(title="Glyde gallery", description="Picked by hand. Each one's code was read before it was "
-                                     "added, and only that exact version installs. You still see what it can touch first.")
-            have = {e.rec.get("source") for e in app.exts.values()}
-            for item in GALLERY:
-                row = Adw.ActionRow(title=GLib.markup_escape_text(item["name"]),
-                                    subtitle=GLib.markup_escape_text(f"{item['what']} · {item['sites']}"))
-                if item["url"] in have:
-                    row.add_suffix(Gtk.Label(label="Installed", css_classes=["passnote"]))
-                else:
-                    b = Gtk.Button(label="Install", valign=Gtk.Align.CENTER, css_classes=["flat"])
-                    b.connect("clicked", lambda b, it=item: app.offer_install(self, it["url"], it["sha256"]))
-                    row.add_suffix(b)
-                g.add(row)
-            page.add(g)
-        g = Adw.PreferencesGroup(title="Get extensions")
+        g = Adw.PreferencesGroup(title="Find more", description="Anything you install from these shows what it can touch "
+                                 "and asks you first.")
         for name, url, text in (("Greasy Fork", "https://greasyfork.org/", "The biggest library of user scripts"),
                                 ("OpenUserJS", "https://openuserjs.org/", "More user scripts"),
                                 ("UserStyles.world", "https://userstyles.world/", "New looks for sites: dark themes and more")):
@@ -6037,6 +6466,15 @@ button.passrow image { color: @A@; }
 .passname { font-size: 10.5pt; font-weight: 600; color: #ececf0; }
 .passnote { font-size: 9pt; font-weight: 400; color: #8a8a94; }
 .passask { font-size: 12pt; font-weight: 700; color: #f2f2f5; }
+.addon-card { padding: 14px 16px; border-radius: 14px; background: #15151a; border: 1px solid #23232b; }
+.addon-card.on { border-color: alpha(@A@, .45); background: alpha(@A@, .06); }
+.addon-icon { color: @A@; }
+.addon-by { color: #6c6c76; font-size: 8.5pt; }
+.addon-where { color: #6c6c76; font-size: 8.5pt; }
+button.addon-btn { padding: 4px 14px; min-height: 0; font-size: 9pt; font-weight: 700; }
+button.addon-btn.add { background: @A@; color: #0b0b0d; }
+button.addon-btn.add:hover { background: shade(@A@, 1.12); }
+button.addon-link { padding: 2px 6px; min-height: 0; font-size: 8.5pt; color: #8a8a94; }
 button.qtile { padding: 14px 16px; border-radius: 14px; background: #15151a; border: 1px solid #23232b; box-shadow: none; }
 button.qtile:hover { background: #1a1a20; }
 button.qtile:checked { background: alpha(@A@, .10); border-color: alpha(@A@, .5); }
@@ -6218,12 +6656,12 @@ class App(Adw.Application):
             self.never_pass = set()
         self.consent_sheet = WebKit.UserStyleSheet.new(CONSENT_CSS, WebKit.UserContentInjectedFrames.TOP_FRAME,
                                                        WebKit.UserStyleLevel.USER, None, None)
-        self.load_extensions()
         try:
             with open(os.path.join(self.data, "settings.json")) as f:
                 PREFS.update({k: v for k, v in json.load(f).items() if k in DEFAULTS})
         except (OSError, ValueError):
             pass
+        self.load_extensions()  # after the settings: which of Glyde's add-ons are on is one of them
         self.apply_look()  # before any window opens
         try:
             with open(os.path.join(self.data, "shields-off.json")) as f:
@@ -6310,7 +6748,12 @@ class App(Adw.Application):
         except OSError:
             pass
         wins = [w for w in self.get_windows() if isinstance(w, Window)]
-        if key == "shields":
+        if key == "addons":
+            self.extensions_changed()
+            for w in wins:
+                if w.active:
+                    w.update_gauges(w.active)
+        elif key == "shields":
             for w in wins:
                 for t in w.tabs:
                     t.apply_shields()
@@ -6807,8 +7250,26 @@ class App(Adw.Application):
         with open(os.path.join(self.ext_dir(), "extensions.json"), "w") as f:
             json.dump({"list": [e.rec for e in self.exts.values()]}, f, indent=1)
 
+    def addon_objects(self):
+        I, W = WebKit.UserContentInjectedFrames, WebKit.UserScriptInjectionTime
+        out = []
+        clean, old = addon_on("clean-links"), addon_on("old-reddit") and not ADDON_STATE["reddit_out"]
+        if clean or old:
+            src = (LINKS_JS.replace("%CLEAN%", json.dumps(clean)).replace("%OLD%", json.dumps(old))
+                   .replace("%TRACKING%", TRACKING))
+            out.append(WebKit.UserScript.new_for_world(src, I.ALL_FRAMES, W.START, ADDON_WORLD, None, None))
+        if addon_on("calm-youtube"):
+            yt = ["*://*.youtube.com/*"]
+            out.append(WebKit.UserStyleSheet.new(CALM_YT_CSS, I.ALL_FRAMES, WebKit.UserStyleLevel.USER, yt, None))
+            out.append(WebKit.UserScript.new_for_world(CALM_YT_JS, I.TOP_FRAME, W.START, ADDON_WORLD, yt, None))
+        return out
+
+    def set_addon(self, aid, on):
+        have = [a for a in (PREFS.get("addons") or []) if a in ADDON_IDS and a != aid]
+        self.set_pref("addons", have + ([aid] if on else []))
+
     def build_extensions(self):
-        objs = []
+        objs = self.addon_objects()
         for ext in self.exts.values():
             ext.error = None
             if not ext.enabled:

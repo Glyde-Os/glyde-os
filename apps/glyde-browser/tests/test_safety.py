@@ -145,6 +145,65 @@ class Extensions(unittest.TestCase):
             self.assertIn(g["kind"], ("script", "style"))
 
 
+class Addons(unittest.TestCase):
+    def setUp(self):
+        self.saved = gb.PREFS.get("addons")
+
+    def tearDown(self):
+        gb.PREFS["addons"] = self.saved
+
+    def test_clean_link(self):
+        c = gb.clean_link
+        self.assertEqual(c("https://a.com/x?utm_source=n&id=5&fbclid=Z#top"), "https://a.com/x?id=5#top")
+        self.assertEqual(c("https://a.com/x?utm_source=n&gclid=1"), "https://a.com/x")
+        self.assertEqual(c("https://a.com/x?id=5&q=utm_source"), "https://a.com/x?id=5&q=utm_source")
+        self.assertEqual(c("https://youtu.be/abc?si=XYZ&t=30"), "https://youtu.be/abc?t=30")
+        self.assertEqual(c("https://shop.com/p?si=large"), "https://shop.com/p?si=large")  # si means something there
+        for same in ("https://a.com/", "https://a.com/?a=1&b=2", "file:///x?utm_source=1", "glyde://start?utm_x=1"):
+            self.assertEqual(c(same), same)
+
+    def test_old_reddit(self):
+        o = gb.old_reddit
+        self.assertEqual(o("https://www.reddit.com/r/linux/comments/1/x/"), "https://old.reddit.com/r/linux/comments/1/x/")
+        self.assertEqual(o("https://reddit.com/r/linux?sort=new"), "https://old.reddit.com/r/linux?sort=new")
+        for same in ("https://www.reddit.com/media?url=x", "https://www.reddit.com/r/x/s/AbC", "https://old.reddit.com/r/x",
+                     "https://www.reddit.com.evil.com/r/x", "http://www.reddit.com/r/x", "https://www.redditmedia.com/x"):
+            self.assertEqual(o(same), same)
+
+    def test_reddit_wall(self):
+        w = "https://old.reddit.com/login/?reason=lor2&dest=https%3A%2F%2Fold.reddit.com%2Fr%2Flinux%2F"
+        self.assertTrue(gb.REDDIT_WALL.match(w))
+        self.assertEqual(gb.reddit_wall_back(w), "https://www.reddit.com/r/linux/")
+        self.assertEqual(gb.reddit_wall_back("https://old.reddit.com/login/?reason=lor2&dest=https%3A%2F%2Fevil.com%2F"),
+                         "https://www.reddit.com/")
+        self.assertFalse(gb.REDDIT_WALL.match("https://old.reddit.com/login/"))
+        gb.ADDON_STATE["reddit_out"] = True
+        try:
+            self.assertEqual(gb.old_reddit("https://www.reddit.com/r/x"), "https://www.reddit.com/r/x")
+        finally:
+            gb.ADDON_STATE["reddit_out"] = False
+
+    def test_rewrite_only_what_is_on(self):
+        u = "https://www.youtube.com/shorts/dQw4w9WgXcQ?utm_source=x"
+        gb.PREFS["addons"] = []
+        self.assertEqual(gb.addon_rewrite(u), u)
+        gb.PREFS["addons"] = ["calm-youtube", "clean-links"]
+        self.assertEqual(gb.addon_rewrite(u), "https://www.youtube.com/watch?v=dQw4w9WgXcQ")
+        gb.PREFS["addons"] = ["old-reddit"]
+        self.assertEqual(gb.addon_rewrite("https://www.reddit.com/?utm_source=x"), "https://old.reddit.com/?utm_source=x")
+        r = "https://www.reddit.com/r/x"
+        gb.PREFS["addons"] = ["old-reddit", "clean-links"]
+        self.assertEqual(gb.addon_rewrite(gb.addon_rewrite(r)), gb.addon_rewrite(r))  # settles: no loop
+
+    def test_reader_builds_its_own_copy(self):
+        js = gb.READER_JS
+        self.assertNotIn("innerHTML", js)  # page HTML is never parsed into the reader
+        self.assertNotIn("cloneNode", js)
+        self.assertIn("mode: 'closed'", js)
+        for tag in ("SCRIPT", "IFRAME", "FORM", "OBJECT", "EMBED"):
+            self.assertIn(f"'{tag}'", js)
+
+
 class Lan(unittest.TestCase):
     def test_home_network(self):
         for h in ("localhost", "192.168.101.124", "10.0.0.1", "nas.local", "router.lan", "::1"):
