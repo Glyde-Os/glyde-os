@@ -14,6 +14,8 @@ depends=(
     mesa libinput libxkbcommon seatd systemd-libs libdrm glib2 fontconfig noto-fonts ttf-orbitron
     xwayland-satellite xdg-desktop-portal xdg-desktop-portal-gtk polkit polkit-gnome gnome-keyring
     hyprlock brightnessctl wl-clipboard xdg-utils curl pciutils util-linux
+    # docks and other Thunderbolt / USB4 devices, let in while the screen is unlocked
+    bolt
     # sound, network, bluetooth
     pipewire pipewire-pulse wireplumber libpulse networkmanager bluez bluez-utils
     # its terminal and the PC's facts

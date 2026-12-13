@@ -122,6 +122,8 @@ pub struct Desk {
     pub wallpaper: crate::wallpaper::Wallpaper,
     /// each app's icon, for its tab on the dash
     pub icons: crate::appicons::Icons,
+    /// docks waiting to be let in (bolt)
+    pub docks: crate::docks::Docks,
     /// timers, reminders, the calendar: signs on the road
     pub agenda: crate::agenda::Agenda,
     /// apps to seat as they arrive (AXEL's "pair", a trip): driver, passenger, since when
@@ -283,6 +285,7 @@ impl Desk {
             came_from: None,
             wallpaper: crate::wallpaper::init(&event_loop.handle()),
             icons: crate::appicons::init(&event_loop.handle()),
+            docks: crate::docks::init(&event_loop.handle()),
             agenda: crate::agenda::init(&event_loop.handle()),
             seat_plan: None,
             last_drive: None,

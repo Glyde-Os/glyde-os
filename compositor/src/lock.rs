@@ -154,6 +154,7 @@ impl SessionLockHandler for Desk {
     fn lock(&mut self, confirmation: SessionLocker) {
         tracing::info!("screen locked");
         self.lock.on = true;
+        self.docks.set_locked(true);
         self.lock.surface = None;
         // nothing of the desktop stays on screen, nothing keeps the keyboard
         self.launcher = None;
@@ -174,6 +175,7 @@ impl SessionLockHandler for Desk {
     fn unlock(&mut self) {
         tracing::info!("screen unlocked");
         self.lock.on = false;
+        self.docks.set_locked(false);
         self.lock.surface = None;
         self.lock.last_input = Instant::now();
         self.ignition_start(true);

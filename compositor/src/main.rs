@@ -51,6 +51,7 @@ mod update;
 mod voice;
 mod wallpaper;
 mod weather;
+mod docks;
 mod winit;
 mod x11;
 
@@ -186,6 +187,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
              command -v xdg-user-dirs-update >/dev/null && LC_ALL=C.UTF-8 xdg-user-dirs-update"
         ));
         awake::init(state.lock.awake.clone());
+        state.docks.start();
         state.autostart();
     }
 
