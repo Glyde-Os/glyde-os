@@ -331,8 +331,8 @@ COSMETIC_LISTS = ["https://easylist.to/easylist/easylist.txt"] + [
     # the local lists, as Brave adds them: sites at home that the world-wide lists don't know well
     "https://raw.githubusercontent.com/finnish-easylist-addition/finnish-easylist-addition/gh-pages/Finland_adb.txt",
     "https://gurud.ee/ab.txt"]
-COSMETIC_FORMAT = "v3"
-COOKIES_FORMAT = "v3"
+COSMETIC_FORMAT = "v4"
+COOKIES_FORMAT = "v4"
 
 PROC_OPS = re.compile(r":(has-text|-abp-contains|contains|-abp-has|upward|remove|style|matches-css(?:-before|-after)?|"
                       r"min-text-length|xpath|watch-attr|matches-path|matches-attr|matches-prop|others|remove-attr|"
@@ -412,7 +412,7 @@ def cosmetic_build(texts, blocks=False):
     loads, so thousands of them slow every page. What one site needs goes in the index and is added to that
     site's pages alone, as uBlock and Brave do. blocks: also ||host^ request blocking (the cookie list)."""
     generic, gen_except, specific, entity = {}, {}, {}, {}
-    index = {"js": {}, "jsx": {}, "proc": {}, "procx": {}, "css": {}, "hide": {}}
+    index = {"js": {}, "jsx": {}, "proc": {}, "procx": {}, "css": {}, "hide": {}, "late": {}, "nogen": []}
     block = []
     types = {"script": "script", "image": "image", "stylesheet": "style-sheet", "xmlhttprequest": "raw",
              "subdocument": "document", "font": "font", "media": "media", "other": "raw"}
@@ -520,6 +520,12 @@ def cosmetic_build(texts, blocks=False):
                         bucket.append(body)
 
     rules = []
+    # hiding that is cheap to check stays in WebKit's style sheet; the rest is looked for once, then only in what's new
+    for sel, neg in generic.items():
+        if not cheap_selector(sel):
+            index["late"][sel] = sorted(neg | gen_except.get(sel, set()))
+    index["nogen"] = sorted(nohide | nogeneric)
+    generic = {sel: neg for sel, neg in generic.items() if cheap_selector(sel)}
     # everywhere: no conditions, so WebKit folds them into one style sheet it shares between pages
     for sel, neg in generic.items():
         unless = neg | gen_except.get(sel, set())
@@ -542,6 +548,60 @@ def cosmetic_build(texts, blocks=False):
             for sel in sels:
                 add("hide", [d], sel)
     return json.dumps(rules, separators=(",", ":")), index
+
+
+def cheap_selector(sel):
+    """WebKit files a rule under the class, id or tag at its right end and only tries it on elements that have it.
+    One that ends in attributes alone (a[href^=...] > img, [data-ad-x]) is tried on every element at every change:
+    a few hundred of those double the time a busy page takes to update (measured: 45 -> 99 ms)."""
+    last = re.split(r"\s*[ >+~]\s*", sel.strip())[-1]
+    return bool(re.match(r"^[a-zA-Z0-9-]*[.#](?:[\w-]|\\)", last))
+
+
+def late_hides(index, host):
+    """The costly generic hiding that may apply on this site: checked against the page by LATE_HIDE."""
+    keys = set(site_keys(host))
+    if keys & set(index.get("nogen", [])):
+        return []
+    return [sel for sel, unless in index.get("late", {}).items() if not keys & set(unless)]
+
+
+# generic hiding that would be costly as a style sheet: each rule is tried once on the page, then only on what is
+# added; the few that match (usually none) become a style sheet. Runs out of the page's reach.
+LATE_HIDE = r"""
+(() => {
+  if (window.__glydeLate) return; window.__glydeLate = 1;
+  const frag = document.createDocumentFragment();
+  let left = LATE.filter(s => { try { frag.querySelector(s); return true; } catch (e) { return false; } });
+  const found = [], style = document.createElement('style');
+  let groups = [];
+  const regroup = () => { groups = []; for (let i = 0; i < left.length; i += 40) { const g = left.slice(i, i + 40); groups.push([g, g.join(',')]); } };
+  const test = (root, whole) => {
+    let hit = false;
+    for (const [g, all] of groups) {
+      if (!(whole ? root.querySelector(all) : (root.matches(all) || root.querySelector(all)))) continue;
+      for (const s of g) if ((!whole && root.matches(s)) || root.querySelector(s)) { found.push(s); hit = true; }
+    }
+    if (!hit) return;
+    left = left.filter(s => !found.includes(s)); regroup();
+    style.textContent = found.map(s => s + '{display:none!important}').join('\n');
+    if (!style.isConnected) (document.head || document.documentElement).appendChild(style);
+  };
+  regroup();
+  let pending = [], timer = 0;
+  const flush = () => { timer = 0; const nodes = pending; pending = []; for (const n of nodes) if (n.isConnected && left.length) test(n, false); };
+  const start = () => {
+    test(document, true);
+    new MutationObserver(list => {
+      if (!left.length) return;
+      for (const m of list) for (const n of m.addedNodes) if (n.nodeType === 1) pending.push(n);
+      if (pending.length > 3000) pending = [document.documentElement];
+      if (!timer) timer = setTimeout(flush, 300);
+    }).observe(document.documentElement, { childList: true, subtree: true });
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true }); else start();
+})();
+"""
 
 
 def site_keys(host):
@@ -3914,7 +3974,6 @@ class Window(Adw.ApplicationWindow):
             if addon_on("reader") and uri.startswith(("http://", "https://")):
                 v.evaluate_javascript(READABLE_JS, -1, ADDON_WORLD, None, None,
                                       lambda o, r, u=uri: self.on_readable(tab, u, o, r))
-            GLib.timeout_add(700, lambda: tab.snapshot() or False)
             self.app.save_session()
         if tab is self.active:
             self.back.set_sensitive(v.can_go_back())
@@ -6941,9 +7000,11 @@ class App(Adw.Application):
         if host in self.cos_cache:
             return self.cos_cache[host]
         js, proc, css = site_cosmetics(self.cosmetic, host) if host else ([], [], [])
+        late = late_hides(self.cosmetic, host) if host else []
         if host and PREFS["cookie_popups"] and self.cookie_index:
             cj, cp, cc = site_cosmetics(self.cookie_index, host)
             js, proc, css = js + cj, proc + cp, css + cc
+            late += [sel for sel in late_hides(self.cookie_index, host) if sel not in late]
         css = css + [sel + " { display: none !important; }" for sel in self.user_hides.get(host, [])]
         T, S = WebKit.UserContentInjectedFrames.TOP_FRAME, WebKit.UserScriptInjectionTime.START
         objs = []
@@ -6955,6 +7016,9 @@ class App(Adw.Application):
                                                         T, S, SHIELD_WORLD, None, None))
         if css:
             objs.append(WebKit.UserStyleSheet.new("\n".join(css), T, WebKit.UserStyleLevel.USER, None, None))
+        if late:
+            objs.append(WebKit.UserScript.new_for_world("const LATE = %s;\n%s" % (json.dumps(late), LATE_HIDE),
+                                                        T, S, SHIELD_WORLD, None, None))
         if len(self.cos_cache) > 300:
             self.cos_cache.clear()
         self.cos_cache[host] = objs

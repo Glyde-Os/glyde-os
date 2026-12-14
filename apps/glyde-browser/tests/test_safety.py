@@ -3,6 +3,7 @@
     python3 -m unittest discover -s apps/glyde-browser/tests
 """
 import hashlib
+import json
 import importlib.machinery
 import importlib.util
 import os
@@ -202,6 +203,23 @@ class Addons(unittest.TestCase):
         self.assertIn("mode: 'closed'", js)
         for tag in ("SCRIPT", "IFRAME", "FORM", "OBJECT", "EMBED"):
             self.assertIn(f"'{tag}'", js)
+
+
+class Speed(unittest.TestCase):
+    def test_cheap_selectors_stay_in_the_style_sheet(self):
+        for sel in (".ad", "#banner", ".a .b", "div.ad > span.x", "#adframe:not(frameset)", "a.sponsor"):
+            self.assertTrue(gb.cheap_selector(sel), sel)
+        for sel in ("[data-ad-cls]", 'a[href^="https://x/"] > img', "AD-SLOT", ".ad > [data-x]"):
+            self.assertFalse(gb.cheap_selector(sel), sel)
+
+    def test_costly_hiding_is_checked_not_styled(self):
+        text = "##.ad\n##[data-ad-cls]\n~keep.com##[data-ad-x]\n@@||off.com^$generichide\n"
+        rules, index = gb.cosmetic_build([text])
+        sels = [r["action"]["selector"] for r in json.loads(rules) if r["action"]["type"] == "css-display-none"]
+        self.assertEqual(sels, [".ad"])
+        self.assertEqual(sorted(gb.late_hides(index, "news.example.com")), ["[data-ad-cls]", "[data-ad-x]"])
+        self.assertEqual(gb.late_hides(index, "www.keep.com"), ["[data-ad-cls]"])
+        self.assertEqual(gb.late_hides(index, "off.com"), [])
 
 
 class Lan(unittest.TestCase):
