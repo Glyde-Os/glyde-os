@@ -189,6 +189,11 @@ impl Desk {
     /// in the driver's seat if it has one. The note is done after that.
     pub fn open_note(&mut self, id: u32) {
         let Some(note) = self.notes.iter().find(|n| n.id == id).cloned() else { return };
+        if id == crate::update::UPDATE_NOTE {
+            // (kept until the updates are in)
+            self.open_settings(crate::settings::UPDATE);
+            return;
+        }
         if note.default_action {
             self.signal(|e| {
                 let _ = zbus::block_on(Server::action_invoked(e, id, "default"));

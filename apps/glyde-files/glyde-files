@@ -386,7 +386,8 @@ def drives():
         except OSError:
             continue
         total = st.f_blocks * st.f_frsize
-        if total < 256 * 1024 * 1024:
+        # (small system bits out; a small USB stick or memory card stays)
+        if total < 256 * 1024 * 1024 and not mnt.startswith(("/run/media", "/media")):
             continue
         free = st.f_bavail * st.f_frsize
         used = total - st.f_bfree * st.f_frsize

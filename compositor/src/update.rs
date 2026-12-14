@@ -34,6 +34,9 @@ pub struct Updates {
     ticks: u32,
 }
 
+/// Glyde's own "updates waiting" note, among the apps' notifications (theirs count up from 1).
+pub const UPDATE_NOTE: u32 = u32::MAX - 1;
+
 const DAY: Duration = Duration::from_secs(20 * 3600);
 
 /// "linux 7.3.5 -> 7.3.6"
@@ -122,8 +125,11 @@ impl Desk {
                     let n = list.len();
                     u.failed = None;
                     u.list = Some(list);
-                    if quiet && n > 0 {
-                        state.say(&format!("{n} update{} waiting: type \u{201c}update\u{201d} here", if n == 1 { " is" } else { "s are" }));
+                    // (and a note already there gets the new count)
+                    if n > 0 && (quiet || state.notes.iter().any(|m| m.id == UPDATE_NOTE)) {
+                        state.updates_waiting(n);
+                    } else if n == 0 {
+                        state.notes.retain(|m| m.id != UPDATE_NOTE);
                     }
                 }
                 Err(e) => u.failed = Some(e),
@@ -137,6 +143,21 @@ impl Desk {
             let _ = std::fs::write(p, "");
             let _ = tx.send((found, kernel_replaced()));
         });
+    }
+
+    /// Told on the drive line, and kept in the messages (Super+M) until updated: a click on it
+    /// opens Settings > Update.
+    fn updates_waiting(&mut self, n: usize) {
+        let note = crate::notify::Note {
+            id: UPDATE_NOTE,
+            app: "Glyde".into(),
+            summary: format!("{n} update{} waiting", if n == 1 { " is" } else { "s are" }),
+            body: "click to see them".into(),
+            critical: false,
+            default_action: false,
+            at: Instant::now(),
+        };
+        self.note_arrived(note, UPDATE_NOTE);
     }
 
     /// With every reading of the meters.
