@@ -50,6 +50,9 @@ for app in files notes pictures music store browser; do
     install -Dm644 "$SRC/apps/glyde-$app/glyde-$app.desktop" "$PREFIX/usr/local/share/applications/glyde-$app.desktop"
     install -Dm644 "$SRC/apps/icons/os.glyde.${app^}.svg" "$PREFIX/usr/local/share/icons/hicolor/scalable/apps/os.glyde.${app^}.svg"
 done
+# the browser says which Glyde it came with (Settings > About), not a number of its own that nobody moves
+GLYDE_VERSION="$(sed -n 's/^version = "\(.*\)"$/\1/p' "$SRC/compositor/Cargo.toml" | head -1)"
+[ -n "$GLYDE_VERSION" ] && sed -i "s/^VERSION = \".*\"$/VERSION = \"$GLYDE_VERSION\"/" "$PREFIX/usr/local/bin/glyde-browser"
 # the password window (polkit agent) in Glyde's look; the session starts it
 install -Dm755 "$SRC/apps/glyde-polkit/glyde-polkit" "$PREFIX/usr/local/bin/glyde-polkit"
 install -Dm644 "$SRC/apps/glyde-browser/os.glyde.browser.policy" "$PREFIX/usr/share/polkit-1/actions/os.glyde.browser.policy"
