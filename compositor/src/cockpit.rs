@@ -89,6 +89,8 @@ pub fn t_red() -> [f32; 3] {
 
 // ---- sizes
 const GAP: i32 = 8;
+/// Side by side, the driver's usual part of the width, in percent.
+pub const SPLIT: f32 = 57.0;
 const DASH_H: i32 = 52;
 pub const RADIUS: i32 = 10;
 const TAB_H: i32 = 34;
@@ -157,21 +159,27 @@ impl Layout {
         if !split {
             return (ws, None);
         }
-        let dw = self.driver_w.unwrap_or((ws.size.w - GAP) * 57 / 100);
+        let dw = self.driver_w.unwrap_or(((ws.size.w - GAP) as f32 * SPLIT / 100.0) as i32);
         let driver = Rect::new(ws.loc, (dw, ws.size.h).into());
         let passenger = Rect::new((ws.loc.x + dw + GAP, ws.loc.y).into(), (ws.size.w - dw - GAP, ws.size.h).into());
         (driver, Some(passenger))
     }
 
-    /// The driver's width so both apps fit, given the least width each can take: the usual share,
+    /// The driver's width so both apps fit, given the least width each can take: the `share` wanted (percent),
     /// moved only as far as needed. Too wide for the screen together: shared by what they need.
-    pub fn fit(&self, driver: i32, passenger: i32) -> i32 {
+    pub fn fit(&self, share: f32, driver: i32, passenger: i32) -> i32 {
         let total = (self.windshield.size.w - GAP).max(2);
         let (d, p) = (driver.max(0), passenger.max(0));
         if d + p > total {
             return ((d as i64 * total as i64 / (d + p) as i64) as i32).clamp(1, total - 1);
         }
-        (total * 57 / 100).clamp(d, total - p).clamp(1, total - 1)
+        ((total as f32 * share / 100.0).round() as i32).clamp(d, total - p).clamp(1, total - 1)
+    }
+
+    /// The share (percent) that makes the driver `w` wide.
+    pub fn share(&self, w: i32) -> f32 {
+        let total = (self.windshield.size.w - GAP).max(2);
+        (w as f32 * 100.0 / total as f32).clamp(20.0, 80.0)
     }
 
     /// Where each gear's card sits while switching: a centred grid, at most 5 across.
@@ -741,6 +749,8 @@ pub struct View<'a> {
     /// messages not looked at yet, and do not disturb
     pub unread: usize,
     pub dnd: bool,
+    /// the line between two apps: the pointer is on it, or drags it
+    pub hover_seam: bool,
     pub hover_settings: bool,
     pub hover_claude: bool,
     pub hover_power: bool,
@@ -977,6 +987,13 @@ pub fn paint(chrome: &Chrome, text: &Text, v: &View, t: f32) -> Vec<(Draw, f32)>
         }
     }
     if apps_shown {
+        if let Some(p) = pass {
+            // the line between them, to take hold of
+            let left = driver.loc.x + driver.size.w;
+            let (w, h) = if v.hover_seam { (4, 72) } else { (2, 36) };
+            let grip = Rect::new((left + (p.loc.x - left - w) / 2, driver.loc.y + (driver.size.h - h) / 2).into(), (w, h).into());
+            f.push(Draw::Round(grip, w / 2, if v.hover_seam { red() } else { [0.45, 0.43, 0.42, 0.8] }));
+        }
         f.push(Draw::Caps(driver, RADIUS, BG));
         if let Some(p) = pass {
             f.push(Draw::Caps(p, RADIUS, BG));
@@ -1520,11 +1537,15 @@ mod seat_tests {
     fn both_apps_fit() {
         let l = super::Layout::new((1280, 800).into(), false);
         let total = l.windshield.size.w - super::GAP;
-        assert_eq!(l.fit(300, 300), total * 57 / 100);
-        assert!(total - l.fit(300, 600) >= 600);
-        assert!(l.fit(900, 300) >= 900);
+        assert_eq!(l.fit(57.0, 300, 300), (total as f32 * 0.57).round() as i32);
+        assert!(total - l.fit(57.0, 300, 600) >= 600);
+        assert!(l.fit(57.0, 900, 300) >= 900);
         // too wide together: both still get a part
-        let d = l.fit(1200, 600);
+        let d = l.fit(57.0, 1200, 600);
         assert!(d > 600 && d < total);
+        // dragged: where it was put, but never over what an app needs
+        assert_eq!(l.fit(l.share(500), 300, 300), 500);
+        assert_eq!(l.fit(l.share(300), 400, 300), 400);
+        assert_eq!(l.share(5), 20.0);
     }
 }

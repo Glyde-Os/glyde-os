@@ -54,7 +54,7 @@ from gi.repository import Adw, Gdk, GdkPixbuf, Gio, GLib, Graphene, Gtk, JavaScr
 
 APP_ID = "os.glyde.Browser"
 # Glyde's version: tools/install.sh writes it in from compositor/Cargo.toml
-VERSION = "0.1.11"
+VERSION = "0.1.12"
 START = "glyde://start"
 ENGINES = [("duckduckgo", "DuckDuckGo", "https://duckduckgo.com/?q={}"),
            ("brave", "Brave Search", "https://search.brave.com/search?q={}"),
@@ -3227,6 +3227,8 @@ class Window(Adw.ApplicationWindow):
         self.add_css_class("glyde")
         self.add_css_class("browser")
         self.set_default_size(1280, 860)
+        # what its bar needs at its narrowest (with a Breakpoint, GTK doesn't work it out itself)
+        self.set_size_request(650, 300)
         self.set_title("Glyde Browser")
 
         # the road: one page, or two side by side
@@ -5571,7 +5573,8 @@ class Window(Adw.ApplicationWindow):
 
         def listed(ok):
             rows = self.pass_rows(tab, not self.private, pop.popdown)
-            if len(rows) < 2:
+            # (a private window has no "Use a strong password" row)
+            if len(rows) == (0 if self.private else 1):
                 box.append(Gtk.Label(label="Nothing saved for this site yet" if ok else "The keyring is locked", xalign=0,
                                      css_classes=["passnote"], margin_start=10, margin_top=6, margin_bottom=6))
             for r in rows:

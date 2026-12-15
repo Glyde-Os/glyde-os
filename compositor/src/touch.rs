@@ -21,6 +21,8 @@ enum Held {
     App,
     /// on the settings page: where it began, where it was last, whether it drags
     Page { start: Point<f64, Logical>, at: Point<f64, Logical>, drags: bool },
+    /// the line between two apps
+    Seam(Point<f64, Logical>),
     /// the cockpit took it, or it only woke the screen
     Nothing,
 }
@@ -84,6 +86,10 @@ impl Desk {
                 self.touch.held.insert(slot, Held::Nothing);
                 return;
             }
+        } else if self.seam.held.is_none() && self.on_seam(at, crate::seam::FINGER) {
+            self.seam_take(pos);
+            self.touch.held.insert(slot, Held::Seam(pos));
+            return;
         } else if self.press(at) {
             self.touch.held.insert(slot, Held::Nothing);
             return;
@@ -101,6 +107,10 @@ impl Desk {
                 if let Some(touch) = self.seat.get_touch() {
                     touch.motion(self, under, &MotionEvent { slot, location: pos, time });
                 }
+            }
+            Some(Held::Seam(at)) => {
+                *at = pos;
+                self.seam_drag(pos);
             }
             Some(Held::Page { start, at, drags }) => {
                 let far = pos - *start;
@@ -123,6 +133,9 @@ impl Desk {
                     touch.up(self, &UpEvent { slot, serial: SERIAL_COUNTER.next_serial(), time });
                 }
             }
+            Some(Held::Seam(at)) => {
+                self.seam_release(Some(at));
+            }
             Some(Held::Page { start, drags: false, .. }) if self.settings.is_some() => {
                 self.settings_click(start.to_i32_round());
             }
@@ -132,6 +145,7 @@ impl Desk {
 
     pub fn touch_cancel(&mut self) {
         self.touch.held.clear();
+        self.seam_release(None);
         if let Some(touch) = self.seat.get_touch() {
             touch.cancel(self);
         }

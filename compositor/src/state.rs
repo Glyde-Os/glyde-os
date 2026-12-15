@@ -154,6 +154,8 @@ pub struct Desk {
     pub dash_click: Option<std::time::Instant>,
     /// a gear tab held down: which gear, and where the press began (x); dragged sideways it moves
     pub tab_drag: Option<(usize, f64)>,
+    /// the line between two apps side by side
+    pub seam: crate::seam::Seam,
     /// Super+W: a wallpaper change under way
     pub wall_change: Option<crate::wallpaper::WallChange>,
     pub drive: crate::road::Drive,
@@ -304,6 +306,7 @@ impl Desk {
             home: false,
             dash_click: None,
             tab_drag: None,
+            seam: Default::default(),
             wall_change: None,
             drive: Default::default(),
             ignition: Default::default(),

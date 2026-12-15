@@ -3,6 +3,13 @@
 Installed Glyde gets these through **Settings → Update**; log out and back in afterwards.
 Found a problem? Tell us in [Issues](../../issues).
 
+## 0.1.12
+- Side by side: drag the line between two apps with the mouse or a finger, or press Super+Shift+Left / Right. Double-click puts it back. Glyde remembers where you left it.
+- Settings → About → Report a problem: opens a form on GitHub with your Glyde version and PC details filled in. Nothing is sent until you press Create there.
+- The wallpaper list shows only wallpapers: yours from Pictures/Wallpapers and Glyde's own. It used to show everything lying in Pictures.
+- Glyde Files, Music and Browser are no longer cut off in a narrow space.
+- Glyde Browser: a private window no longer says "Nothing saved" when one password is saved for the site.
+
 ## 0.1.11 (15 December 2026)
 From a user's report:
 - Documents open straight from Glyde Files in apps from Flathub. LibreOffice said "does not exist" before.

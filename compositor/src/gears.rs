@@ -53,7 +53,7 @@ impl Desk {
 
     /// Side by side: the seats share the windshield so that neither app is cut off.
     /// True when they changed.
-    fn fit_seats(&mut self) -> bool {
+    pub fn fit_seats(&mut self) -> bool {
         let least = |i: usize| {
             let Some((w, t)) = self.gears.get(i).and_then(|w| Some((w, w.toplevel()?))) else { return 0 };
             let seen = w.user_data().get::<SeenWidth>().map_or(0, |s| s.0.get());
@@ -61,12 +61,42 @@ impl Desk {
                 s.cached_state.get::<smithay::wayland::shell::xdg::SurfaceCachedState>().current().min_size.w
             }))
         };
-        let w = self.passenger.map(|p| self.layout.fit(least(self.current), least(p)));
+        let w = self.passenger.map(|p| self.layout.fit(self.config.split, least(self.current), least(p)));
         std::mem::replace(&mut self.layout.driver_w, w) != w
+    }
+
+    /// The seated apps that are wider than they were asked to be (seam.rs looks once they settled).
+    pub fn note_widths(&mut self) {
+        for i in [Some(self.current), self.passenger].into_iter().flatten() {
+            let Some((w, t)) = self.gears.get(i).and_then(|w| Some((w, w.toplevel()?))) else { continue };
+            let asked = smithay::wayland::compositor::with_states(t.wl_surface(), |s| {
+                let d = s.data_map.get::<smithay::wayland::shell::xdg::XdgToplevelSurfaceData>()?.lock().ok()?;
+                d.current.size
+            });
+            let wide = w.geometry().size.w;
+            if asked.is_some_and(|a| wide > a.w) {
+                w.user_data().insert_if_missing(SeenWidth::default);
+                if let Some(s) = w.user_data().get::<SeenWidth>() {
+                    s.0.set(s.0.get().max(wide));
+                }
+            }
+        }
+    }
+
+    /// The seated apps to their places, as the seats are now.
+    pub fn place_again(&mut self) {
+        for (w, loc) in self.places() {
+            if self.space.element_location(&w) != Some(loc) {
+                self.space.map_element(w, loc, false);
+            }
+        }
     }
 
     /// Each app gets the size of its seat (hidden ones: the whole windshield).
     pub fn configure_all(&self) {
+        if self.passenger.is_some() {
+            self.look_at_widths();
+        }
         let (driver, pass) = self.layout.seats(self.passenger.is_some());
         for (i, w) in self.gears.iter().enumerate() {
             let Some(top) = w.toplevel() else { continue };
@@ -299,22 +329,6 @@ impl Desk {
     /// After a commit: an app or dialog that changed size may need another place.
     pub fn settle_in(&mut self, window: &Window) {
         // an app that now says it needs more room (or less) than its seat has
-        // (some, LibreOffice for one, never say it: they just stay wider than they were asked to be)
-        if self.passenger.is_some() {
-            if let Some(t) = window.toplevel().filter(|_| self.gears.contains(window)) {
-                let asked = smithay::wayland::compositor::with_states(t.wl_surface(), |s| {
-                    let d = s.data_map.get::<smithay::wayland::shell::xdg::XdgToplevelSurfaceData>()?.lock().ok()?;
-                    d.current.size
-                });
-                let wide = window.geometry().size.w;
-                if asked.is_some_and(|a| wide > a.w) {
-                    window.user_data().insert_if_missing(SeenWidth::default);
-                    if let Some(s) = window.user_data().get::<SeenWidth>() {
-                        s.0.set(s.0.get().max(wide));
-                    }
-                }
-            }
-        }
         if self.passenger.is_some() && self.fit_seats() {
             self.configure_all();
             self.needs_redraw = true;

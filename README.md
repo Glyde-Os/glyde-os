@@ -1,3 +1,5 @@
+<p align="center"><img src="look/logo/glyde-mark-red.svg" width="160" alt="Glyde logo: a road at night towards a red sun"></p>
+
 # Glyde OS
 
 A light Linux desktop built like the cockpit of a car driving at night.

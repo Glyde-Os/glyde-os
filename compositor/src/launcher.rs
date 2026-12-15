@@ -302,6 +302,10 @@ fn setting_for(q: &str) -> Option<usize> {
         ("update", UPDATE),
         ("upgrade", UPDATE),
         ("about", ABOUT),
+        ("report a problem", ABOUT),
+        ("problem", ABOUT),
+        ("bug", ABOUT),
+        ("feedback", ABOUT),
     ];
     WORDS.iter().find(|(w, _)| w.starts_with(q)).map(|(_, i)| *i)
 }

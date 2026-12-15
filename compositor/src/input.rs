@@ -27,6 +27,8 @@ enum Action {
     LauncherDelete,
     SwitchCancel,
     Passenger,
+    /// Super+Shift+arrow: the line between two apps, left (-1) or right
+    Seam(i32),
     OtherSeat,
     Terminal,
     Close,
@@ -106,6 +108,8 @@ fn action_for(sym: Keysym, shift: bool) -> Option<Action> {
         Keysym::f => Action::Full,
         Keysym::Escape => Action::Power,
         Keysym::q => Action::Close,
+        Keysym::Right if shift => Action::Seam(1),
+        Keysym::Left if shift => Action::Seam(-1),
         Keysym::Right | Keysym::Up | Keysym::Tab => Action::Next,
         Keysym::Left | Keysym::Down => Action::Prev,
         Keysym::e if shift => Action::Quit,
@@ -309,6 +313,14 @@ impl Desk {
                     self.ignition_hurry();
                 }
 
+                // (the app never saw this press, so not its end either)
+                if event.state() == ButtonState::Released && self.seam_release(Some(pointer.current_location())) {
+                    return;
+                }
+                if event.state() == ButtonState::Pressed && !pointer.is_grabbed() && self.on_seam(pos, crate::seam::MOUSE) {
+                    self.seam_take(pointer.current_location());
+                    return;
+                }
                 if event.state() == ButtonState::Released && self.tab_drag.take().is_some() {
                     self.needs_redraw = true;
                 }
@@ -604,6 +616,15 @@ impl Desk {
                 }
             }
         }
+        // the line between two apps: held, it follows; the apps don't hear of it
+        if self.seam.held.is_some() {
+            self.seam_drag(pos);
+        }
+        let on_seam = self.on_seam(pos.to_i32_round(), crate::seam::MOUSE);
+        if on_seam != self.seam.hover {
+            self.seam.hover = on_seam;
+            self.needs_redraw = true;
+        }
         if self.calendar.is_some() {
             self.calendar_hover(pos.to_i32_round());
         }
@@ -640,7 +661,7 @@ impl Desk {
         if self.draw_cursor {
             self.needs_redraw = true;
         }
-        let under = self.surface_under(pos);
+        let under = self.surface_under(pos).filter(|_| self.seam.held.is_none());
         let pointer = self.seat.get_pointer().unwrap();
         pointer.motion(self, under, &MotionEvent { location: pos, serial: SERIAL_COUNTER.next_serial(), time });
         pointer.frame(self);
@@ -677,6 +698,7 @@ impl Desk {
                 self.needs_redraw = true;
             }
             Action::Passenger => self.toggle_passenger(),
+            Action::Seam(by) => self.seam_nudge(by),
             Action::OtherSeat => self.other_seat(),
             Action::Terminal => self.spawn_terminal(),
             Action::Close => self.close_current(),

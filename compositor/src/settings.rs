@@ -39,6 +39,7 @@ const SHORTCUTS: &[(&str, &str)] = &[
     ("1 \u{2026} 9", "Go to that app"),
     ("hold + Right", "All apps as cards, let go to pick"),
     ("P", "Passenger seat: two apps side by side"),
+    ("Shift + \u{2190} \u{2192}", "Move the line between two apps (or drag it)"),
     ("O", "Keyboard to the other seat"),
     (",", "Settings"),
     ("A", "Talk to AXEL: he listens until you stop, and answers aloud"),
@@ -92,6 +93,8 @@ pub enum Control {
     RadioList(crate::radio::Radio),
     /// AXEL's brain: claude, gemini, codex, local, off
     Brain(&'static str),
+    /// a problem with Glyde: a form on GitHub, filled in (report.rs)
+    Report,
     Close,
 }
 
@@ -303,6 +306,7 @@ impl Settings {
                 }
                 out.push((Control::Daily, Rect::new((ct.loc.x, y0 + 140).into(), (120, 34).into())));
             }
+            ABOUT => out.push((Control::Report, Rect::new((ct.loc.x, y0 + 270).into(), (180, 36).into()))),
             _ => {}
         }
         out
@@ -461,6 +465,15 @@ impl Settings {
                     f.label(s, r.loc.x + r.size.w / 2, r.loc.y + r.size.h / 2, 13.0, if on { c::T_TEXT } else { c::T_DIM }, Face::Ui, Align::Center);
                     f.push(Draw::Round(*r, 8, if on { c::sel_bg() } else { c::GLASS2 }));
                     ring(f, *r, 8, on, focus);
+                }
+                Control::Report => {
+                    f.label("SOMETHING WRONG?", r.loc.x, r.loc.y - 16, 9.0, c::T_DIM, Face::Brand, Align::Left);
+                    f.label("Report a problem", r.loc.x + r.size.w / 2, r.loc.y + r.size.h / 2, 13.0, c::T_TEXT, Face::Ui, Align::Center);
+                    f.push(Draw::Round(*r, 8, c::GLASS2));
+                    ring(f, *r, 8, false, focus);
+                    let y = r.loc.y + r.size.h + 20;
+                    f.label("Opens a form on GitHub with your Glyde version and PC model filled in. You can read and change it all;", r.loc.x, y, 12.0, c::T_DIM, Face::Ui, Align::Left);
+                    f.label("nothing is sent until you press Create there. It is public, and needs a free GitHub account.", r.loc.x, y + 20, 12.0, c::T_DIM, Face::Ui, Align::Left);
                 }
                 Control::Look | Control::Update => {
                     let on = *k == Control::Update;
@@ -886,6 +899,7 @@ impl Desk {
             }
             Control::Look => self.look_for_updates(false),
             Control::Update => self.update_now(),
+            Control::Report => self.report_problem(),
             Control::Dashboard => {
                 self.config.dashboard = !self.config.dashboard;
                 self.config.save();

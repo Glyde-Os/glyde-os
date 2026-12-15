@@ -419,6 +419,8 @@ class Window(Adw.ApplicationWindow):
     def __init__(self, app, start):
         super().__init__(application=app, title="Files")
         self.set_default_size(1180, 740)
+        # what the header needs at its narrowest (with a Breakpoint, GTK doesn't work it out itself)
+        self.set_size_request(440, 200)
         self.dir = None
         self.back, self.fwd = [], []
         self.show_hidden = False

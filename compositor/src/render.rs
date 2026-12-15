@@ -167,6 +167,7 @@ impl Desk {
             mod_name: if self.mod_super { "SUPER" } else { "ALT" },
             unread: self.unread,
             dnd: self.config.dnd,
+            hover_seam: self.seam.hover || self.seam.held.is_some(),
             hover_settings: self.hover_settings,
             hover_claude: self.hover_claude,
             hover_power: self.hover_power,

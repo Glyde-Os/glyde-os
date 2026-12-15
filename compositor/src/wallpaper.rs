@@ -122,13 +122,13 @@ fn thumbnail(path: &Path, size: (i32, i32)) -> Option<(Vec<u8>, (i32, i32))> {
 pub const SHIPPED: &str = "/usr/share/backgrounds/glyde";
 
 /// Pictures to choose from: the usual wallpaper folders, newest first, at most `max`.
+/// (Not all of Pictures: logos, icons and family photos lie there too.)
 pub fn pictures(max: usize) -> Vec<PathBuf> {
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
     let mut dirs = vec![
         home.join(".local/share/glyde/wallpapers"),
         home.join("Pictures/Wallpapers"),
         home.join("Pictures/wallpapers"),
-        home.join("Pictures"),
         home.join(".config/omarchy/current/theme/backgrounds"),
     ];
     // Glyde's own (look/wallpapers in the source), after the account's: the newest come first

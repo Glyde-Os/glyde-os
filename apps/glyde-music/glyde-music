@@ -133,6 +133,8 @@ class Window(Adw.ApplicationWindow):
         self.app = app
         self.add_css_class("glyde")
         self.set_default_size(1100, 720)
+        # what the player needs at its narrowest (with a Breakpoint, GTK doesn't work it out itself)
+        self.set_size_request(480, 300)
 
         self.store = Gio.ListStore(item_type=Song)
         self.filter = Gtk.CustomFilter.new(self.keep)
@@ -246,9 +248,14 @@ class Window(Adw.ApplicationWindow):
         self.toasts = Adw.ToastOverlay(child=self.stack)
         main.set_content(self.toasts)
         split = Adw.OverlaySplitView(sidebar=side, content=main, min_sidebar_width=200, max_sidebar_width=260)
-        bp = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-width: 720sp"))
-        bp.add_setter(split, "collapsed", True)
-        self.add_breakpoint(bp)
+        # narrower: the lights and the volume step aside, then the artists too
+        for width in (900, 720):
+            bp = Adw.Breakpoint.new(Adw.BreakpointCondition.parse(f"max-width: {width}sp"))
+            bp.add_setter(right, "visible", False)
+            bp.add_setter(names, "width-request", 110)
+            if width == 720:
+                bp.add_setter(split, "collapsed", True)
+            self.add_breakpoint(bp)
         outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         split.set_vexpand(True)
         outer.append(split)

@@ -154,6 +154,7 @@ impl SessionLockHandler for Desk {
     fn lock(&mut self, confirmation: SessionLocker) {
         tracing::info!("screen locked");
         self.lock.on = true;
+        self.seam_release(None);
         self.docks.set_locked(true);
         self.lock.surface = None;
         // nothing of the desktop stays on screen, nothing keeps the keyboard

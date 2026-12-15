@@ -52,6 +52,8 @@ mod voice;
 mod wallpaper;
 mod weather;
 mod docks;
+mod seam;
+mod report;
 mod winit;
 mod x11;
 
