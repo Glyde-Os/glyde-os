@@ -77,7 +77,8 @@ fn media_key(sym: Keysym) -> Option<Action> {
         Keysym::XF86_AudioStop => Action::Media("Stop"),
         Keysym::XF86_MonBrightnessUp => Action::Brightness(10),
         Keysym::XF86_MonBrightnessDown => Action::Brightness(-10),
-        Keysym::Print => Action::Screenshot,
+        // (with Alt, Print is the old SysRq key)
+        Keysym::Print | Keysym::Sys_Req => Action::Screenshot,
         Keysym::XF86_Display => Action::Screens,
         _ => return None,
     })
@@ -87,6 +88,8 @@ fn action_for(sym: Keysym, shift: bool) -> Option<Action> {
     Some(match sym {
         Keysym::Return => Action::Terminal,
         Keysym::space | Keysym::d => Action::Launcher,
+        // (keyboards without a Print key)
+        Keysym::s if shift => Action::Screenshot,
         Keysym::p => Action::Passenger,
         Keysym::o => Action::OtherSeat,
         Keysym::comma => Action::Settings,

@@ -115,6 +115,8 @@ pub struct Layout {
     pub drive: Rect,
     /// the dash along the top of the screen (Settings > Look); else along the bottom
     pub top: bool,
+    /// the driver's width when the windshield is split (None: the usual share)
+    pub driver_w: Option<i32>,
 }
 
 impl Layout {
@@ -125,7 +127,7 @@ impl Layout {
         let windshield = Rect::new((GAP, ws_y).into(), ((w - 2 * GAP).max(1), (h - DASH_H - 2 * GAP).max(1)).into());
         let dw = (w * 30 / 100).clamp(300, 520).min(w - 40).max(100);
         let drive = Rect::new(((w - dw) / 2, dash.loc.y + (DASH_H - DRIVE_H) / 2).into(), (dw, DRIVE_H).into());
-        Self { size, windshield, dash, drive, top }
+        Self { size, windshield, dash, drive, top, driver_w: None }
     }
 
     /// Everything but the dash: where the road is seen.
@@ -155,10 +157,21 @@ impl Layout {
         if !split {
             return (ws, None);
         }
-        let dw = (ws.size.w - GAP) * 57 / 100;
+        let dw = self.driver_w.unwrap_or((ws.size.w - GAP) * 57 / 100);
         let driver = Rect::new(ws.loc, (dw, ws.size.h).into());
         let passenger = Rect::new((ws.loc.x + dw + GAP, ws.loc.y).into(), (ws.size.w - dw - GAP, ws.size.h).into());
         (driver, Some(passenger))
+    }
+
+    /// The driver's width so both apps fit, given the least width each can take: the usual share,
+    /// moved only as far as needed. Too wide for the screen together: shared by what they need.
+    pub fn fit(&self, driver: i32, passenger: i32) -> i32 {
+        let total = (self.windshield.size.w - GAP).max(2);
+        let (d, p) = (driver.max(0), passenger.max(0));
+        if d + p > total {
+            return ((d as i64 * total as i64 / (d + p) as i64) as i32).clamp(1, total - 1);
+        }
+        (total * 57 / 100).clamp(d, total - p).clamp(1, total - 1)
     }
 
     /// Where each gear's card sits while switching: a centred grid, at most 5 across.
@@ -1499,4 +1512,19 @@ pub fn dash_hit(text: &Text, l: &Layout, chrome: &Chrome, names: &[String], pos:
     }
     let tabs = gear_tabs(text, l, names);
     tabs.iter().position(|(r, _)| r.contains(pos)).map(|i| if i == names.len() { DashHit::Add } else { DashHit::Gear(i) })
+}
+
+#[cfg(test)]
+mod seat_tests {
+    #[test]
+    fn both_apps_fit() {
+        let l = super::Layout::new((1280, 800).into(), false);
+        let total = l.windshield.size.w - super::GAP;
+        assert_eq!(l.fit(300, 300), total * 57 / 100);
+        assert!(total - l.fit(300, 600) >= 600);
+        assert!(l.fit(900, 300) >= 900);
+        // too wide together: both still get a part
+        let d = l.fit(1200, 600);
+        assert!(d > 600 && d < total);
+    }
 }

@@ -32,6 +32,8 @@ pub enum Row {
     File(PathBuf),
     /// a section of the settings page
     Setting(usize),
+    /// a picture of the screen, as the Print key takes
+    Shot,
     /// a saved trip (trips.rs): its apps in their seats
     Trip(String),
     /// a Claude Code conversation
@@ -84,6 +86,7 @@ impl Row {
             Row::Note(_) | Row::Dnd(_) | Row::ClearAll(_) => "MESSAGES",
             Row::File(_) => "FILES",
             Row::Setting(_) => "SETTINGS",
+            Row::Shot => "SCREEN",
             Row::Trip(_) => "TRIPS",
             Row::Power(..) => "POWER",
             Row::Weather(_) => "WEATHER",
@@ -104,6 +107,7 @@ impl Row {
             Row::Note(n) => n.line(),
             Row::File(p) => p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
             Row::Setting(i) => format!("Settings: {}", crate::settings::SECTIONS[*i]),
+            Row::Shot => "Take a screenshot".into(),
             Row::Trip(t) => format!("Trip: {t}"),
             Row::Chat(c) => c.title.clone(),
             Row::NewChat => "New conversation".into(),
@@ -138,6 +142,7 @@ impl Row {
             Row::Note(n) => ago(n.at.elapsed().as_secs()),
             Row::File(p) => crate::files::folder_of(p),
             Row::Setting(_) => "open".into(),
+            Row::Shot => "Print".into(),
             Row::Trip(_) => "set off".into(),
             Row::Chat(c) if c.sure && c.pid.is_some() => "open: close it first".into(),
             Row::Chat(c) if c.sure => "again: to the trash".into(),
@@ -188,6 +193,7 @@ impl Row {
             Row::Axel(_) => "A".into(),
             Row::Note(n) => n.app.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or("!".into()),
             Row::Setting(_) => "S".into(),
+            Row::Shot => "S".into(),
             Row::Trip(_) => "T".into(),
             Row::Chat(_) => "C".into(),
             Row::NewChat => "+".into(),
@@ -273,28 +279,29 @@ fn setting_for(q: &str) -> Option<usize> {
     if q.len() < 3 {
         return None;
     }
+    use crate::settings::*;
     const WORDS: &[(&str, usize)] = &[
-        ("settings", 0),
-        ("preferences", 0),
-        ("wallpaper", 0),
-        ("background", 0),
-        ("look", 1),
-        ("accent", 1),
-        ("colour", 1),
-        ("color", 1),
-        ("theme", 1),
-        ("sound", 2),
-        ("volume", 2),
-        ("audio", 2),
-        ("display", 3),
-        ("brightness", 3),
-        ("screen", 3),
-        ("keys", 4),
-        ("keyboard", 4),
-        ("shortcuts", 4),
-        ("update", 5),
-        ("upgrade", 5),
-        ("about", 6),
+        ("settings", WALLPAPER),
+        ("preferences", WALLPAPER),
+        ("wallpaper", WALLPAPER),
+        ("background", WALLPAPER),
+        ("look", LOOK),
+        ("accent", LOOK),
+        ("colour", LOOK),
+        ("color", LOOK),
+        ("theme", LOOK),
+        ("sound", SOUND),
+        ("volume", SOUND),
+        ("audio", SOUND),
+        ("display", DISPLAY),
+        ("brightness", DISPLAY),
+        ("screen", DISPLAY),
+        ("keys", KEYS),
+        ("keyboard", KEYS),
+        ("shortcuts", KEYS),
+        ("update", UPDATE),
+        ("upgrade", UPDATE),
+        ("about", ABOUT),
     ];
     WORDS.iter().find(|(w, _)| w.starts_with(q)).map(|(_, i)| *i)
 }
@@ -739,6 +746,9 @@ impl Launcher {
         if let Some(i) = setting_for(&q) {
             rows.push(Row::Setting(i));
         }
+        if q.len() >= 3 && ["screenshot", "take a screenshot", "take screenshot", "print screen", "printscreen", "prtsc"].iter().any(|w| w.starts_with(&q)) {
+            rows.push(Row::Shot);
+        }
         // trips: by their name, or all of them for "trip"
         if !q.is_empty() {
             let all = q.starts_with("trip") && "trips".starts_with(q.split_whitespace().next().unwrap_or(""));
@@ -994,6 +1004,18 @@ impl Desk {
             Some(Row::Note(n)) => self.open_note(n.id),
             Some(Row::File(p)) => self.open_file(&p),
             Some(Row::Setting(i)) => self.open_settings(i),
+            Some(Row::Shot) => {
+                // (a moment for this list to be gone from the picture)
+                let _ = self.loop_handle.insert_source(
+                    smithay::reexports::calloop::timer::Timer::from_duration(Duration::from_millis(400)),
+                    |_, _, state: &mut Desk| {
+                        if !state.lock.on {
+                            state.screenshot();
+                        }
+                        smithay::reexports::calloop::timer::TimeoutAction::Drop
+                    },
+                );
+            }
             Some(Row::Trip(t)) => {
                 self.launcher = None;
                 self.trip_start(&t);
@@ -1159,5 +1181,16 @@ mod tests {
         assert_eq!(calculate("firefox"), None);
         assert_eq!(calculate("42"), None);
         assert_eq!(calculate("2*"), None);
+    }
+}
+
+#[cfg(test)]
+mod word_tests {
+    #[test]
+    fn words_lead_to_their_page() {
+        use crate::settings::SECTIONS;
+        for (w, page) in [("update", "Update"), ("display", "Display"), ("keyboard", "Keys"), ("about", "About"), ("volume", "Sound"), ("accent", "Look")] {
+            assert_eq!(SECTIONS[super::setting_for(w).unwrap()], page);
+        }
     }
 }

@@ -771,7 +771,8 @@ class Window(Adw.ApplicationWindow):
         self.where = Gtk.Stack(hhomogeneous=False, transition_type=Gtk.StackTransitionType.CROSSFADE)
         self.where.add_named(self.crumb_scroll, "crumbs")
         self.where.add_named(self.path_entry, "entry")
-        self.where.set_size_request(320, -1)
+        # (small: side by side with another app, the window gets narrow)
+        self.where.set_size_request(120, -1)
         hb.set_title_widget(self.where)
 
         menu = Gio.Menu()
@@ -1342,6 +1343,15 @@ class Window(Adw.ApplicationWindow):
 
     def launch(self, files):
         for f in files:
+            # straight to its app: through the portal (FileLauncher) an app from Flathub can get a
+            # path it may not read ("/run/user/1000/doc/... does not exist", LibreOffice)
+            try:
+                app = f.query_default_handler(None)
+                if app is not None and app.launch([f], self.get_display().get_app_launch_context()):
+                    continue
+            except GLib.Error as e:
+                print(f"glyde-files: {e.message}", file=sys.stderr)
+            # no app for it yet: ask which
             Gtk.FileLauncher.new(f).launch(self, None, self.launched)
 
     def launched(self, launcher, res):

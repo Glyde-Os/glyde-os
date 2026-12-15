@@ -14,14 +14,15 @@ use crate::{
 };
 
 pub const SECTIONS: &[&str] = &["Wallpaper", "Look", "Sound", "Network", "AXEL", "Display", "Keys", "Update", "About"];
-const WALLPAPER: usize = 0;
-const LOOK: usize = 1;
-const SOUND: usize = 2;
+pub const WALLPAPER: usize = 0;
+pub const LOOK: usize = 1;
+pub const SOUND: usize = 2;
 pub const NETWORK: usize = 3;
 pub const AXEL: usize = 4;
-const DISPLAY: usize = 5;
+pub const DISPLAY: usize = 5;
 pub const KEYS: usize = 6;
 pub const UPDATE: usize = 7;
+pub const ABOUT: usize = 8;
 const NAV_W: i32 = 240;
 const PAD: i32 = 44;
 const TILE_W: i32 = 224;
@@ -54,6 +55,7 @@ const SHORTCUTS: &[(&str, &str)] = &[
     ("K", "These shortcuts"),
     ("Esc", "Power: lock, sleep, log out, restart, shut down"),
     ("=Print", "Screenshot, into Pictures/Screenshots"),
+    ("Shift + S", "Screenshot too, for keyboards without Print"),
     ("Shift + E", "Log out (the power button has the rest)"),
 ];
 

@@ -17,6 +17,10 @@ use crate::{cockpit::Layout, Desk};
 
 const DIALOG_MARGIN: i32 = 32;
 
+/// The width an app kept although its seat is narrower.
+#[derive(Default)]
+struct SeenWidth(std::cell::Cell<i32>);
+
 impl Desk {
     pub fn relayout(&mut self, size: Size<i32, Logical>) {
         let changed = self.layout.size != size;
@@ -45,6 +49,20 @@ impl Desk {
         self.config.dash_clear = !self.config.dash_clear;
         self.config.save();
         self.needs_redraw = true;
+    }
+
+    /// Side by side: the seats share the windshield so that neither app is cut off.
+    /// True when they changed.
+    fn fit_seats(&mut self) -> bool {
+        let least = |i: usize| {
+            let Some((w, t)) = self.gears.get(i).and_then(|w| Some((w, w.toplevel()?))) else { return 0 };
+            let seen = w.user_data().get::<SeenWidth>().map_or(0, |s| s.0.get());
+            seen.max(smithay::wayland::compositor::with_states(t.wl_surface(), |s| {
+                s.cached_state.get::<smithay::wayland::shell::xdg::SurfaceCachedState>().current().min_size.w
+            }))
+        };
+        let w = self.passenger.map(|p| self.layout.fit(least(self.current), least(p)));
+        std::mem::replace(&mut self.layout.driver_w, w) != w
     }
 
     /// Each app gets the size of its seat (hidden ones: the whole windshield).
@@ -92,6 +110,9 @@ impl Desk {
         }
         if self.passenger.is_none() {
             self.focus_right = false;
+        }
+        if self.fit_seats() {
+            self.configure_all();
         }
         let focused = self.focused();
         for (i, w) in self.gears.iter().enumerate() {
@@ -277,6 +298,27 @@ impl Desk {
 
     /// After a commit: an app or dialog that changed size may need another place.
     pub fn settle_in(&mut self, window: &Window) {
+        // an app that now says it needs more room (or less) than its seat has
+        // (some, LibreOffice for one, never say it: they just stay wider than they were asked to be)
+        if self.passenger.is_some() {
+            if let Some(t) = window.toplevel().filter(|_| self.gears.contains(window)) {
+                let asked = smithay::wayland::compositor::with_states(t.wl_surface(), |s| {
+                    let d = s.data_map.get::<smithay::wayland::shell::xdg::XdgToplevelSurfaceData>()?.lock().ok()?;
+                    d.current.size
+                });
+                let wide = window.geometry().size.w;
+                if asked.is_some_and(|a| wide > a.w) {
+                    window.user_data().insert_if_missing(SeenWidth::default);
+                    if let Some(s) = window.user_data().get::<SeenWidth>() {
+                        s.0.set(s.0.get().max(wide));
+                    }
+                }
+            }
+        }
+        if self.passenger.is_some() && self.fit_seats() {
+            self.configure_all();
+            self.needs_redraw = true;
+        }
         // a dialog bigger than its app's seat is asked to fit, with a margin
         if self.dialogs.contains(window) {
             let (driver, pass) = self.layout.seats(self.passenger.is_some());
@@ -543,6 +585,10 @@ impl Desk {
     /// Mod+P: a second app beside the driver (the next gear), or back to one.
     pub fn toggle_passenger(&mut self) {
         self.remember_seats();
+        // (looked at afresh each time the windshield is split)
+        for s in self.gears.iter().filter_map(|w| w.user_data().get::<SeenWidth>()) {
+            s.0.set(0);
+        }
         if self.passenger.take().is_none() {
             let n = self.gears.len();
             if n < 2 {
