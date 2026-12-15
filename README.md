@@ -42,6 +42,8 @@ cd packaging/glyde && makepkg -si      # builds Glyde Desktop and its apps
 
 Then choose **Glyde** on your login screen. `pkexec tools/install.sh` / `--remove` is the quick way while developing.
 
+What's new in each update: [CHANGELOG.md](CHANGELOG.md).
+
 **As a whole system** — download the ISO from [Releases](../../releases), write it to a USB stick (Fedora Media
 Writer, Ventoy, `dd`), start the PC from it and press *Install Glyde OS*. It installs beside Windows or on a whole disk.
 To build the ISO yourself: `sudo iso/build.sh`.

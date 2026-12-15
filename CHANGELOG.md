@@ -1,0 +1,47 @@
+# What changed in Glyde
+
+Installed Glyde gets these through **Settings → Update**; log out and back in afterwards.
+Found a problem? Tell us in [Issues](../../issues).
+
+## 0.1.11 (15 December 2026)
+From a user's report:
+- Documents open straight from Glyde Files in apps from Flathub. LibreOffice said "does not exist" before.
+- Side by side, the split moves so both apps fit. Before, one could be cut off.
+- Screenshots are easier to find: Print, Alt+Print, Super+Shift+S, or type "screenshot" on the drive line. They are saved in Pictures/Screenshots and copied to the clipboard.
+- "update", "display", "keys" and "about" typed on the drive line open the right Settings page.
+- Glyde Browser shows which Glyde it came with.
+
+## 0.1.10 (14 December 2026)
+- Glyde Browser: busy pages update twice as fast.
+
+## 0.1.9 (14 December 2026), new ISO
+- USB sticks and external hard drives show up in Glyde Files on every Glyde, live and installed. The programs that find them were missing.
+- The "updates waiting" notice stays in the messages (Super+M) until you update.
+
+## 0.1.8 (13 December 2026), new ISO
+- Thunderbolt and USB-C docks that wait for permission are switched on while the screen is unlocked, and remembered.
+
+## 0.1.7 (13 December 2026)
+- Glyde Browser: an Add-ons store, with four add-ons built in.
+
+## 0.1.6 (12 December 2026)
+- The weather on the dash: town, temperature and sky.
+- Glyde Browser: warnings before dangerous sites, themes, and a gallery of checked extensions.
+
+## 0.1.5 (12 December 2026)
+- USB sticks in Glyde Files, with a "Remove safely" button.
+
+## 0.1.4 (11 December 2026), new ISO
+- No more 25 second wait for apps after you log in.
+
+## 0.1.3 (10 December 2026)
+- Glyde Browser: saved passwords, encrypted, and a close button on every tab.
+
+## 0.1.2 (9 December 2026)
+- Menus, dialogs and the Open and Save windows in Glyde's own look.
+
+## 0.1.1 (7 December 2026)
+- Sharp 2K and 4K screens, 100 to 200 %.
+
+## 0.1 (December 2026)
+- The first public release.
