@@ -3,7 +3,7 @@
 Installed Glyde gets these through **Settings → Update**; log out and back in afterwards.
 Found a problem? Tell us in [Issues](../../issues).
 
-## Next update
+## 0.1.13 (16 December 2026)
 - Glyde Files: click a file to see its size, type and date along the bottom. Right-click → Properties (or Alt+Enter) shows the rest, and counts how big a folder is.
 
 ## 0.1.12 (15 December 2026)
