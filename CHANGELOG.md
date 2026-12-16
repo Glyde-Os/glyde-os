@@ -3,6 +3,9 @@
 Installed Glyde gets these through **Settings → Update**; log out and back in afterwards.
 Found a problem? Tell us in [Issues](../../issues).
 
+## Next update
+- Glyde Files: click a file to see its size, type and date along the bottom. Right-click → Properties (or Alt+Enter) shows the rest, and counts how big a folder is.
+
 ## 0.1.12 (15 December 2026)
 - Side by side: drag the line between two apps with the mouse or a finger, or press Super+Shift+Left / Right. Double-click puts it back. Glyde remembers where you left it.
 - Settings → About → Report a problem: opens a form on GitHub with your Glyde version and PC details filled in. Nothing is sent until you press Create there.

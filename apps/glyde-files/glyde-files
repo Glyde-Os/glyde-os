@@ -50,6 +50,64 @@ def remove_tree(f):
     f.delete(None)
 
 
+def not_disks():
+    """Mounts that only look like files (/proc, /sys ...): not counted in a folder's size."""
+    out = set()
+    for line in read("/proc/self/mounts").splitlines():
+        src, mnt = line.split(" ")[:2]
+        if "/" not in src:
+            out.add(unescape(mnt))
+    return out
+
+
+def measure(f, stop, tell):
+    """(bytes, files, folders, unread) of everything in folder f; links aren't followed.
+    tell(result so far) now and then; stop() ends it early."""
+    size = files = dirs = unread = 0
+    told = time.monotonic()
+    skip = not_disks()
+    todo = [f.get_path() or f]
+    while todo and not stop():
+        d = todo.pop()
+        try:
+            if isinstance(d, str):
+                with os.scandir(d) as it:
+                    for e in it:
+                        try:
+                            if e.is_dir(follow_symlinks=False):
+                                if e.path not in skip:
+                                    dirs += 1
+                                    todo.append(e.path)
+                            else:
+                                files += 1
+                                size += e.stat(follow_symlinks=False).st_size
+                        except OSError:
+                            unread += 1
+            else:  # (the Trash has no path)
+                for i in d.enumerate_children("standard::name,standard::type,standard::size", Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS, None):
+                    if i.get_file_type() == Gio.FileType.DIRECTORY:
+                        dirs += 1
+                        todo.append(d.get_child(i.get_name()))
+                    else:
+                        files += 1
+                        size += i.get_size()
+        except (OSError, GLib.Error):
+            unread += 1
+        if time.monotonic() - told > 0.25:
+            told = time.monotonic()
+            tell((size, files, dirs, unread))
+    return size, files, dirs, unread
+
+
+def counted(n, one, many):
+    return f"{n:,} {one if n == 1 else many}".replace(",", " ")
+
+
+def exact(n):
+    """2.0 MB (2 000 000 bytes)"""
+    return human(n) + (f" ({counted(n, 'byte', 'bytes')})" if n >= 1000 else "")
+
+
 # Glyde's colours (compositor/src/cockpit.rs); the accent is the user's
 GLASS, GLASS2, LINE, TEXT, DIM, FAINT = "#0f0f12", "#15151a", "#23232a", "#e8e4e0", "#a7a09a", "#79736e"
 AMBER = "#ffb02e"
@@ -1306,10 +1364,14 @@ class Window(Adw.ApplicationWindow):
         n = self.filtered.get_n_items()
         picked = [self.filtered.get_item(i) for i in range(n) if self.sel.is_selected(i)]
         dirs = sum(1 for i in range(n) if is_dir(self.filtered.get_item(i)))
-        parts = [f"{dirs} folders, {n - dirs} files" if dirs else f"{n} items"]
+        parts = [f"{counted(dirs, 'folder', 'folders')}, {counted(n - dirs, 'file', 'files')}" if dirs else counted(n, "item", "items")]
         if self.deep_shown:
             parts[0] = f"{n} found here and in the folders below" + (" (the first 400)" if n >= 400 else "")
-        if picked:
+        if len(picked) == 1:
+            # what was clicked, first: its name, size, kind and date
+            i = picked[0]
+            parts = [t for t in (i.get_display_name(), self.size_text(i), self.kind_text(i), self.when_text(i)) if t]
+        elif picked:
             size = sum(i.get_size() for i in picked if not is_dir(i))
             parts.append(f"{len(picked)} chosen" + (f" ({human(size)})" if size else ""))
         p = self.dir.get_path()
@@ -1387,6 +1449,7 @@ class Window(Adw.ApplicationWindow):
         add("listview", lambda: self.set_grid(False), ["<Ctrl>1"])
         add("open", self.open_chosen)
         add("rename", self.rename)
+        add("properties", self.properties, ["<Alt>Return"])
         add("trash", self.trash)
         add("restore", self.restore)
         add("delete", lambda: self.delete_forever(self.chosen()))
@@ -1498,6 +1561,9 @@ class Window(Adw.ApplicationWindow):
             c.append("Rename…", "win.rename")
             c.append("Move to Trash", "win.trash")
         m.append_section(None, c)
+        d = Gio.Menu()
+        d.append("Properties", "win.properties")
+        m.append_section(None, d)
         self.popup(m, cell, x, y)
 
     def on_bg_menu(self, gesture, n, x, y):
@@ -1517,6 +1583,9 @@ class Window(Adw.ApplicationWindow):
         b.append("Open Terminal Here", "win.terminal")
         b.append("Show Hidden Files", "win.hidden")
         m.append_section(None, b)
+        c = Gio.Menu()
+        c.append("Properties", "win.properties")
+        m.append_section(None, c)
         self.popup(m, self.views, x, y)
 
     def popup(self, model, widget, x, y):
@@ -1529,6 +1598,99 @@ class Window(Adw.ApplicationWindow):
         pm.set_pointing_to(r)
         pm.connect("closed", lambda p: GLib.idle_add(lambda: (p.unparent(), False)[1]))
         pm.popup()
+
+    def properties(self):
+        """What is chosen (or this folder, when nothing is): size, kind, place, dates."""
+        fs = self.chosen() or [self.dir]
+        attrs = ATTRS + ",time::created,trash::deletion-date,standard::symlink-target"
+        infos = []
+        for f in fs:
+            try:
+                infos.append((f, f.query_info(attrs, Gio.FileQueryInfoFlags.NONE, None)))
+            except GLib.Error as e:
+                self.toast(e.message)
+                return
+        grid = Gtk.Grid(column_spacing=18, row_spacing=10)
+        rows = 0
+
+        def row(what, text):
+            nonlocal rows
+            k = Gtk.Label(label=what, xalign=0, yalign=0, css_classes=["dim"])
+            v = Gtk.Label(label=text, xalign=0, hexpand=True, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR,
+                          selectable=True, can_focus=False, max_width_chars=40)
+            grid.attach(k, 0, rows, 1, 1)
+            grid.attach(v, 1, rows, 1, 1)
+            rows += 1
+            return v
+
+        f, info = infos[0]
+        one = len(infos) == 1
+        folders = [f for f, i in infos if is_dir(i)]
+        loose = [i for f, i in infos if not is_dir(i)]
+        base = sum(i.get_size() for i in loose)
+        if one:
+            row("Type", self.kind_text(info) or "File")
+        size = row("Size", "Counting…" if folders else exact(base))
+        inside = row("Inside" if one else "Files", "Counting…") if folders else None
+        if one:
+            target = info.get_symlink_target() if info.get_is_symlink() else None
+            if target:
+                row("Link to", target)
+            orig = info.get_attribute_byte_string("trash::orig-path")
+            parent = f.get_parent()
+            if orig:
+                row("Was in", os.path.dirname(orig))
+            elif parent:
+                row("Where", parent.get_path() or parent.get_uri())
+            if not is_dir(info) and (info.get_content_type() or "").startswith("image/") and f.get_path():
+                fmt, w, h = GdkPixbuf.Pixbuf.get_file_info(f.get_path())
+                if fmt:
+                    row("Picture", f"{w} × {h}")
+
+            def day(dt):
+                return dt.to_local().format("%-d %B %Y, %H:%M")
+            made, changed, gone = info.get_creation_date_time(), info.get_modification_date_time(), info.get_deletion_date()
+            if made:
+                row("Created", day(made))
+            if changed:
+                row("Changed", day(changed))
+            if gone:
+                row("Deleted", day(gone))
+            if not is_dir(info) and not self.in_trash():
+                app = Gio.AppInfo.get_default_for_type(info.get_content_type() or "", False)
+                row("Opens with", app.get_display_name() if app else "No app yet")
+            if not self.in_trash():
+                row("You can change it", "Yes" if info.get_attribute_boolean("access::can-write") else "No, only read it")
+        dlg = Adw.AlertDialog(heading=info.get_display_name() if one else f"{len(infos)} chosen")
+        dlg.set_extra_child(grid)
+        dlg.add_response("close", "Close")
+        dlg.set_default_response("close")
+        dlg.set_close_response("close")
+        closed = threading.Event()
+        dlg.connect("closed", lambda d: closed.set())
+        dlg.present(self)
+        if not folders:
+            return
+
+        def show(n, done):
+            if closed.is_set():
+                return False
+            b, nf, nd, bad = n
+            more = "" if done else "…"
+            size.set_label(exact(b) if done else human(b) + more)
+            inside.set_label(f"{counted(nf, 'file', 'files')}, {counted(nd, 'folder', 'folders')}{more}"
+                             + (f" ({bad} couldn't be read)" if bad and done else ""))
+            return False
+
+        def work():
+            # (what is chosen counts too, when there is more than one)
+            tot = (base, len(loose), 0 if one else len(folders), 0)
+            for d in folders:
+                so_far = tot
+                n = measure(d, closed.is_set, lambda m: GLib.idle_add(show, tuple(map(sum, zip(so_far, m))), False))
+                tot = tuple(map(sum, zip(so_far, n)))
+            GLib.idle_add(show, tot, True)
+        threading.Thread(target=work, daemon=True).start()
 
     def rename(self):
         fs = self.chosen()
