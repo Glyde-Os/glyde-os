@@ -358,7 +358,7 @@ class Window(Adw.ApplicationWindow):
         return box
 
     def try_first(self):
-        glyde("say", "Start apps from “Where to?” below. To install Glyde, type “install” there")
+        glyde("say", "Type in “Where to?” to start apps, or “install”")
         self.close()
 
     # ------------------------------------------------------------ 1 region

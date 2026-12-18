@@ -7,7 +7,7 @@ Found a problem? Tell us in [Issues](../../issues).
 From trying Glyde as a new user would:
 - The live USB no longer fills up within minutes. AXEL's voice (300 MB) was downloaded there by itself, and then the browser and other apps could not start. The live system also has more room now.
 - AXEL's voice is downloaded only after you choose an AI for him, never by itself.
-- The first login no longer opens the AI settings. A welcome says how to start apps, and where AXEL is set up.
+- The first login no longer opens the AI settings. A welcome says how to start apps; AXEL is set up in Settings › AXEL when you want him.
 - The installer's last step says to take the USB stick out after pressing Restart, not before (before, the restart hung).
 - The installer guesses your time zone, instead of UTC.
 - "Starting …" stays on the bar until the app's window comes.

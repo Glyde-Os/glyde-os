@@ -441,8 +441,8 @@ impl Desk {
     }
 
     /// At the start: AXEL's brain, and his voice if he has one. The very first time, a welcome
-    /// says how apps are started, and that AXEL waits until an AI is chosen (nothing opens by itself:
-    /// people should see Glyde first, not a question about AI).
+    /// says how apps are started (nothing opens by itself: people should see Glyde first, not a
+    /// question about AI; Settings > AXEL is there when they want him).
     pub fn brain_first_start(&mut self) {
         self.brain_sync();
         self.voice_first_start();
@@ -456,12 +456,12 @@ impl Desk {
                 return TimeoutAction::ToDuration(Duration::from_secs(5));
             }
             let _ = std::fs::create_dir_all(seen.parent().unwrap_or(&seen)).and_then(|_| std::fs::write(&seen, b""));
-            let axel = if state.config.brain.is_empty() { " AXEL, the assistant, waits until you choose an AI in Settings \u{203a} AXEL." } else { "" };
             let note = crate::notify::Note {
                 id: WELCOME_NOTE,
-                app: "Glyde".into(),
+                app: String::new(),
                 summary: "Welcome".into(),
-                body: format!("click \u{201c}Where to?\u{201d} below (or press Super + Space) to start an app.{axel}"),
+                // (short: the bar shows one line)
+                body: "start apps from \u{201c}Where to?\u{201d} below".into(),
                 critical: false,
                 default_action: false,
                 at: std::time::Instant::now(),
