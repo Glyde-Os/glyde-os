@@ -474,6 +474,11 @@ pub fn reap(mut child: std::process::Child) {
     });
 }
 
+/// Running from the live USB (its writable space is small, and nothing on it is kept).
+pub fn live() -> bool {
+    std::path::Path::new("/run/archiso").exists()
+}
+
 /// ~/.local/share
 pub fn data_home() -> std::path::PathBuf {
     std::env::var_os("XDG_DATA_HOME").map(std::path::PathBuf::from).unwrap_or_else(|| home().join(".local/share"))

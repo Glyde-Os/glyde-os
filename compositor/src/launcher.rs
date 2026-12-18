@@ -400,6 +400,9 @@ pub fn refresh_apps() {
     });
 }
 
+/// Parts of apps that aren't apps to start: the terminal's server and client.
+const HIDE: &[&str] = &["foot-server.desktop", "footclient.desktop"];
+
 /// Every app the menu should show; a user's own file wins over the system one with the same name.
 pub fn load_apps() -> Vec<App> {
     let mut seen = std::collections::HashSet::new();
@@ -411,7 +414,7 @@ pub fn load_apps() -> Vec<App> {
             if path.extension().map(|x| x != "desktop").unwrap_or(true) {
                 continue;
             }
-            if !seen.insert(e.file_name()) {
+            if !seen.insert(e.file_name()) || HIDE.iter().any(|h| e.file_name() == *h) {
                 continue;
             }
             if let Some(app) = std::fs::read_to_string(&path).ok().and_then(|t| parse(&t)) {
@@ -980,7 +983,8 @@ impl Desk {
                 } else {
                     self.spawn_shell(&app.exec);
                 }
-                self.say(&format!("Starting {}", app.name));
+                // (until its window comes: on a slow PC or the live USB that can take a while)
+                self.say_for(&format!("Starting {}\u{2026}", app.name), Duration::from_secs(30), None);
             }
             Some(Row::Answer(a)) => self.say(&format!("{} = {a}", l.query.trim())),
             Some(Row::Get(e)) => self.store_do(e, false),

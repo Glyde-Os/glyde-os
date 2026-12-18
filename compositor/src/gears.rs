@@ -437,6 +437,11 @@ impl Desk {
 
     pub fn add_window(&mut self, window: Window) {
         self.home = false;
+        // it came: "Starting ..." is done
+        if self.message.as_ref().is_some_and(|m| m.note.is_none() && m.text.starts_with("Starting ")) {
+            self.message = None;
+            self.needs_redraw = true;
+        }
         self.remember_seats();
         self.arrivals.push((window.clone(), std::time::Instant::now(), None));
         self.gears.push(window);

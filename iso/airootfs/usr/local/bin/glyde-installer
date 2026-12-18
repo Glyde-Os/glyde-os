@@ -151,6 +151,17 @@ def zones():
     return run(["timedatectl", "list-timezones"], 10).split() or ["UTC"]
 
 
+def zone_online():
+    """Where this PC is, as far as its internet address says: the time zone other installers (Calamares)
+    ask KDE's service for. Only a first guess: it can be changed, and nothing else is sent."""
+    import urllib.request
+    try:
+        with urllib.request.urlopen("https://geoip.kde.org/v1/calamares", timeout=5) as r:
+            return json.loads(r.read(4096).decode()).get("time_zone") or ""
+    except (OSError, ValueError):
+        return ""
+
+
 def online():
     return run(["nmcli", "-t", "networking", "connectivity", "check"], 8).strip() == "full"
 
@@ -347,7 +358,7 @@ class Window(Adw.ApplicationWindow):
         return box
 
     def try_first(self):
-        glyde("say", "The installer is in the drive line: type “install”")
+        glyde("say", "Start apps from “Where to?” below. To install Glyde, type “install” there")
         self.close()
 
     # ------------------------------------------------------------ 1 region
@@ -379,6 +390,8 @@ class Window(Adw.ApplicationWindow):
         self.zone.connect("notify::selected", lambda *a: setattr(self, "zone_touched", self.zone_touched or self.step == 1 and not self._setting_zone))
         self._setting_zone = False
         box.append(self.zone)
+        # (UTC is nobody's clock: a guess from the internet, unless the keyboard already gave one)
+        threading.Thread(target=lambda: GLib.idle_add(self.zone_guessed, zone_online()), daemon=True).start()
         return self.scroll(box)
 
     def keys(self):
@@ -393,6 +406,14 @@ class Window(Adw.ApplicationWindow):
             self._setting_zone = True
             self.zone.set_selected(self.zones.index(z))
             self._setting_zone = False
+
+    def zone_guessed(self, z):
+        now = self.zones[self.zone.get_selected()] if self.zones else ""
+        if z in self.zones and not self.zone_touched and now == "UTC":
+            self._setting_zone = True
+            self.zone.set_selected(self.zones.index(z))
+            self._setting_zone = False
+        return False
 
     def locale(self):
         i = self.lang.get_selected()
@@ -946,7 +967,7 @@ class Window(Adw.ApplicationWindow):
         self.bar.set_fraction(1)
         self.tips.set_visible(False)
         self.what_title.set_label("Glyde is installed")
-        self.what.set_label("Take the USB stick out, then restart: the road is waiting.")
+        self.what.set_label("Press Restart now, and take the USB stick out when the screen goes black: the road is waiting.")
         self.again.set_visible(False)
         self.restart.set_visible(True)
 

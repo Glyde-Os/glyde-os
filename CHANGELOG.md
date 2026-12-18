@@ -3,6 +3,17 @@
 Installed Glyde gets these through **Settings → Update**; log out and back in afterwards.
 Found a problem? Tell us in [Issues](../../issues).
 
+## 0.1.14, with a new ISO
+From trying Glyde as a new user would:
+- The live USB no longer fills up within minutes. AXEL's voice (300 MB) was downloaded there by itself, and then the browser and other apps could not start. The live system also has more room now.
+- AXEL's voice is downloaded only after you choose an AI for him, never by itself.
+- The first login no longer opens the AI settings. A welcome says how to start apps, and where AXEL is set up.
+- The installer's last step says to take the USB stick out after pressing Restart, not before (before, the restart hung).
+- The installer guesses your time zone, instead of UTC.
+- "Starting …" stays on the bar until the app's window comes.
+- The terminal's server and client no longer show in the app list.
+- The update asks for the password plainly, without the "usual lecture" (new installs).
+
 ## 0.1.13 (16 December 2026)
 - Glyde Files: click a file to see its size, type and date along the bottom. Right-click → Properties (or Alt+Enter) shows the rest, and counts how big a folder is.
 

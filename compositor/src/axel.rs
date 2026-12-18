@@ -81,6 +81,9 @@ pub enum Brain {
 pub const LOCAL_MODEL: &str = "llama3.2:3b";
 const KEEP_EXCHANGES: usize = 8;
 
+/// The first login's welcome, in the messages (Super+M).
+pub const WELCOME_NOTE: u32 = u32::MAX - 2;
+
 impl Brain {
     pub const ALL: [Brain; 4] = [Brain::Claude, Brain::Gemini, Brain::Codex, Brain::Local];
 
@@ -437,18 +440,35 @@ impl Desk {
         }
     }
 
-    /// At the start: with no brain chosen, Settings > AXEL shows itself once the car has started.
+    /// At the start: AXEL's brain, and his voice if he has one. The very first time, a welcome
+    /// says how apps are started, and that AXEL waits until an AI is chosen (nothing opens by itself:
+    /// people should see Glyde first, not a question about AI).
     pub fn brain_first_start(&mut self) {
         self.brain_sync();
         self.voice_first_start();
-        if !self.config.brain.is_empty() {
+        let seen = crate::state::data_home().join("glyde/welcomed");
+        if crate::state::live() || crate::nested().is_some() || seen.exists() {
             return;
         }
-        let t = Timer::from_duration(Duration::from_secs(9));
-        let _ = self.loop_handle.insert_source(t, |_, _, state| {
-            if state.config.brain.is_empty() && state.settings.is_none() && !state.lock.on && state.greeter.is_none() {
-                state.open_settings(crate::settings::AXEL);
+        let t = Timer::from_duration(Duration::from_secs(5));
+        let _ = self.loop_handle.insert_source(t, move |_, _, state| {
+            if state.lock.on || state.greeter.is_some() {
+                return TimeoutAction::ToDuration(Duration::from_secs(5));
             }
+            let _ = std::fs::create_dir_all(seen.parent().unwrap_or(&seen)).and_then(|_| std::fs::write(&seen, b""));
+            let axel = if state.config.brain.is_empty() { " AXEL, the assistant, waits until you choose an AI in Settings \u{203a} AXEL." } else { "" };
+            let note = crate::notify::Note {
+                id: WELCOME_NOTE,
+                app: "Glyde".into(),
+                summary: "Welcome".into(),
+                body: format!("click \u{201c}Where to?\u{201d} below (or press Super + Space) to start an app.{axel}"),
+                critical: false,
+                default_action: false,
+                at: std::time::Instant::now(),
+            };
+            let line = note.line();
+            state.note_arrived(note, WELCOME_NOTE);
+            state.say_for(&line, Duration::from_secs(25), Some(WELCOME_NOTE));
             TimeoutAction::Drop
         });
     }
@@ -469,7 +489,8 @@ impl Desk {
             self.config.brain = b.id().into();
             self.config.save();
             self.brain_sync();
-            return self.say(&format!("AXEL thinks with {} now", b.name()));
+            self.say(&format!("AXEL thinks with {} now", b.name()));
+            return self.voice_first_start();
         }
         let dir = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default().join(".cache/glyde/axel");
         let script = dir.join(format!("setup-{}.sh", b.id()));
@@ -483,9 +504,12 @@ impl Desk {
 
     /// AXEL's voice, downloaded by itself a little after login when it isn't there (about 300 MB,
     /// once; it needs no password). Tried again at the next login if it couldn't finish; never twice
-    /// at once (flock). Not when his voice is switched off, nor in a test Glyde.
+    /// at once (flock). Only once AXEL has a brain (chosen in Settings > AXEL: nobody gets 300 MB
+    /// they didn't ask for); not when his voice is switched off, nor in a test Glyde, nor on the
+    /// live USB (its 256 MB or so of space would be full, and nothing works then).
     fn voice_first_start(&mut self) {
-        if crate::voice::ready() || self.config.axel_voice == "off" || crate::nested().is_some() {
+        let brain = !self.config.brain.is_empty() && self.config.brain != "off";
+        if crate::voice::ready() || !brain || self.config.axel_voice == "off" || crate::nested().is_some() || crate::state::live() {
             return;
         }
         if !std::path::Path::new(crate::voice::SETUP).is_file() {

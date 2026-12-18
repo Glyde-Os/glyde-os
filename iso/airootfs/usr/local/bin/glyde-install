@@ -324,7 +324,7 @@ if [ -s /usr/local/share/glyde-install/glyde.asc ]; then
     # first update fetches the real one.
     rm -f "$T"/var/lib/pacman/sync/glyde.*
 fi
-echo "%wheel ALL=(ALL:ALL) ALL" > "$T/etc/sudoers.d/10-wheel"
+printf '%%wheel ALL=(ALL:ALL) ALL\n# (no "usual lecture from the local System Administrator" before the first password)\nDefaults lecture = never\n' > "$T/etc/sudoers.d/10-wheel"
 chmod 440 "$T/etc/sudoers.d/10-wheel"
 mkdir -p "$T/home/$USERNAME/.config/glyde"
 printf '# Glyde (Settings, or this file)\nwallpaper = live:drive\naccent = %s\nkeyboard = %s\n' "$ACCENT" "$KEYS" > "$T/home/$USERNAME/.config/glyde/glyde.conf"

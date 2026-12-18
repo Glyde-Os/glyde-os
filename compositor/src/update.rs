@@ -192,7 +192,7 @@ impl Desk {
     pub fn update_now(&mut self) {
         let how = match helper() {
             Some(h) => format!("{h} -Syu"),
-            None => "sudo pacman -Syu".into(),
+            None => "sudo -p 'Your password, to install them (it does not show while you type): ' pacman -Syu".into(),
         };
         let dir = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(|| "/tmp".into());
         let script = dir.join("glyde-update.sh");

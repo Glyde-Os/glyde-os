@@ -74,6 +74,12 @@ ln -sf /usr/lib/systemd/system/greetd.service "$S/display-manager.service"
 for f in "$P"/efiboot/loader/entries/*.conf "$P"/syslinux/*.cfg "$P"/grub/*.cfg; do
     sed -i -e 's/Arch Linux install medium/Glyde OS/g' -e 's/Arch Linux/Glyde OS/g' "$f"
 done
+# the live system's space for what is written: archiso gives 256 MB, which a browser's first start
+# and a few downloads fill (and then nothing works); 1 GB (only what is used is taken from the memory)
+for f in "$P"/efiboot/loader/entries/*.conf "$P"/syslinux/*.cfg "$P"/grub/*.cfg; do
+    sed -i -E 's/(archisobasedir=[^ ]+)/\1 cow_spacesize=1G/' "$f"
+done
+grep -q cow_spacesize "$P"/efiboot/loader/entries/*.conf || { echo "cow_spacesize did not go in" >&2; exit 1; }
 # Glyde's picture behind the old-PC (BIOS) boot menu: Arch's logo is Arch's trademark, not for other systems
 install -m644 "$SRC/iso/syslinux-splash.png" "$P/syslinux/splash.png"
 
