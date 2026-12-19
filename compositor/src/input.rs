@@ -305,35 +305,7 @@ impl Desk {
                 pos.y = pos.y.clamp(0.0, (size.h - 1) as f64);
                 self.pointer_to(pos, event.time_msec());
             }
-            InputEvent::PointerButton { event, .. } => {
-                let pointer = self.seat.get_pointer().unwrap();
-                let serial = SERIAL_COUNTER.next_serial();
-                let pos = pointer.current_location().to_i32_round();
-                if event.state() == ButtonState::Pressed {
-                    self.ignition_hurry();
-                }
-
-                // (the app never saw this press, so not its end either)
-                if event.state() == ButtonState::Released && self.seam_release(Some(pointer.current_location())) {
-                    return;
-                }
-                if event.state() == ButtonState::Pressed && !pointer.is_grabbed() && self.on_seam(pos, crate::seam::MOUSE) {
-                    self.seam_take(pointer.current_location());
-                    return;
-                }
-                if event.state() == ButtonState::Released && self.tab_drag.take().is_some() {
-                    self.needs_redraw = true;
-                }
-                if event.state() == ButtonState::Pressed && !pointer.is_grabbed() && self.press(pos) {
-                    return;
-                }
-
-                pointer.button(
-                    self,
-                    &ButtonEvent { button: event.button_code(), state: event.state(), serial, time: event.time_msec() },
-                );
-                pointer.frame(self);
-            }
+            InputEvent::PointerButton { event, .. } => self.button(event.button_code(), event.state(), event.time_msec()),
             InputEvent::PointerAxis { event, .. } => {
                 let source = event.source();
                 let amount = |axis| {
@@ -595,6 +567,37 @@ impl Desk {
         let under = self.lock_surface_under();
         let pointer = self.seat.get_pointer().unwrap();
         pointer.motion(self, under, &MotionEvent { location: pos, serial: SERIAL_COUNTER.next_serial(), time });
+        pointer.frame(self);
+    }
+
+    /// A mouse button: the seam, the dash and the cockpit's own places first, then the app under the pointer.
+    pub fn button(&mut self, code: u32, state: ButtonState, time: u32) {
+        let pointer = self.seat.get_pointer().unwrap();
+        let serial = SERIAL_COUNTER.next_serial();
+        let pos = pointer.current_location().to_i32_round();
+        if state == ButtonState::Pressed {
+            self.ignition_hurry();
+        }
+
+        // (the app never saw this press, so not its end either)
+        if state == ButtonState::Released && self.seam_release(Some(pointer.current_location())) {
+            return;
+        }
+        if state == ButtonState::Pressed && !pointer.is_grabbed() && self.on_seam(pos, crate::seam::MOUSE) {
+            self.seam_take(pointer.current_location());
+            return;
+        }
+        if state == ButtonState::Released && self.tab_drag.take().is_some() {
+            self.needs_redraw = true;
+        }
+        if state == ButtonState::Pressed && !pointer.is_grabbed() && self.press(pos) {
+            return;
+        }
+
+        pointer.button(
+            self,
+            &ButtonEvent { button: code, state: state, serial, time: time },
+        );
         pointer.frame(self);
     }
 

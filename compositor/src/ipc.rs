@@ -242,6 +242,20 @@ impl Desk {
                     return format!("error: {e}");
                 }
             }
+            // a mouse, for tests and films: "pointer 640 400" (logical place), "button left down" / "button right up"
+            "pointer" => {
+                let mut it = arg.split_whitespace().filter_map(|v| v.parse::<f64>().ok());
+                let (Some(x), Some(y)) = (it.next(), it.next()) else { return "error: pointer X Y".into() };
+                self.pointer_to((x, y).into(), self.start_time.elapsed().as_millis() as u32);
+                self.needs_redraw = true;
+            }
+            "button" => {
+                use smithay::backend::input::ButtonState;
+                let mut it = arg.split_whitespace();
+                let code = match it.next() { Some("right") => 0x111, Some("middle") => 0x112, _ => 0x110 };
+                let state = if it.next() == Some("up") { ButtonState::Released } else { ButtonState::Pressed };
+                self.button(code, state, self.start_time.elapsed().as_millis() as u32);
+            }
             "status" => {}
             "quit" => self.running = false,
             _ => return format!("error: unknown command '{line}'"),
