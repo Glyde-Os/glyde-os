@@ -3,6 +3,14 @@
 Installed Glyde gets these through **Settings → Update**; log out and back in afterwards.
 Found a problem? Tell us in [Issues](../../issues).
 
+## 0.1.17 (20 December 2026)
+- Changing the wallpaper no longer leaves the screen black for a moment: the old picture stays until the new one is ready.
+- Small pictures and app icons are drawn right at other sizes (125%, 150%, 200%); some looked striped.
+- Your own shortcuts are easier: type `bind t notes` in the line, and Super+T opens Notes. The app's plain name is enough.
+- In the line, `open notes` opens Notes.
+- The line's guesses from the Store ask for Enter twice, so one Enter too many doesn't install an app.
+- Settings → Keys shows the arrow keys as words, not empty boxes.
+
 ## 0.1.16 (20 December 2026)
 - **Settings → Update works again.** In 0.1.14 and 0.1.15 the update window closed at once and nothing was installed (unless yay or paru was there). If you have one of those, update once by hand: open a terminal (Super+Enter) and type `sudo pacman -Syu`. After that the button works.
 

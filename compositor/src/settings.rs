@@ -39,7 +39,7 @@ const SHORTCUTS: &[(&str, &str)] = &[
     ("1 \u{2026} 9", "Go to that app"),
     ("hold + Right", "All apps as cards, let go to pick"),
     ("P", "Passenger seat: two apps side by side"),
-    ("Shift + \u{2190} \u{2192}", "Move the line between two apps (or drag it)"),
+    ("Shift + Left, Right", "Move the line between two apps (or drag it)"),
     ("O", "Keyboard to the other seat"),
     (",", "Settings"),
     ("A", "Talk to AXEL: he listens until you stop, and answers aloud"),

@@ -6,13 +6,13 @@ use smithay::{
             memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement},
             solid::{SolidColorBuffer, SolidColorRenderElement},
             surface::WaylandSurfaceRenderElement,
-            texture::TextureRenderElement,
+            texture::{TextureBuffer, TextureRenderElement},
             utils::RescaleRenderElement,
-            AsRenderElements, Kind,
+            AsRenderElements, Element, Kind,
         },
         gles::{element::PixelShaderElement, GlesRenderer, GlesTexture},
     },
-    utils::{Point, Scale},
+    utils::{Point, Rectangle, Scale},
 };
 
 use crate::{
@@ -106,6 +106,15 @@ const GLIDE_FROM: f32 = 28.0;
 fn glide(since: std::time::Duration) -> f32 {
     let p = (since.as_secs_f32() / GLIDE.as_secs_f32()).clamp(0.0, 1.0);
     1.0 - (1.0 - p).powi(3)
+}
+
+/// A picture filling `r` (pixels), all of it: without saying so, Smithay takes a piece of the
+/// texture as large as `r`, which is only right when they are the same size (at 100 %).
+fn picture(buf: &TextureBuffer<GlesTexture>, r: Rect, a: f32) -> TextureRenderElement<GlesTexture> {
+    let at = Point::from((r.loc.x as f64, r.loc.y as f64));
+    let own = TextureRenderElement::from_texture_buffer(at, buf, None, None, None, Kind::Unspecified).geometry(1.0.into()).size;
+    let all = Rectangle::from_size((own.w as f64, own.h as f64).into());
+    TextureRenderElement::from_texture_buffer(at, buf, (a < 1.0).then_some(a), Some(all), Some(r.size), Kind::Unspecified)
 }
 
 impl Desk {
@@ -364,14 +373,7 @@ impl Desk {
                 Draw::Wall(r) => {
                     let r = px.rect(r);
                     if let Some(buf) = &self.wallpaper.texture {
-                        let e = TextureRenderElement::from_texture_buffer(
-                            Point::from((r.loc.x as f64, r.loc.y as f64)),
-                            buf,
-                            (a < 1.0).then_some(a),
-                            None,
-                            Some(r.size),
-                            Kind::Unspecified,
-                        );
+                        let e = picture(buf, r, a);
                         out.push(CockpitElement::Wall(e));
                     }
                 }
@@ -379,27 +381,13 @@ impl Desk {
                     // (the texture is twice the icon's logical size: sharp up to scale 2)
                     let Some(buf) = self.icons.get(&app) else { continue };
                     let r = px.rect(r);
-                    let e = TextureRenderElement::from_texture_buffer(
-                        Point::from((r.loc.x as f64, r.loc.y as f64)),
-                        buf,
-                        (a < 1.0).then_some(a),
-                        None,
-                        Some(r.size),
-                        Kind::Unspecified,
-                    );
+                    let e = picture(buf, r, a);
                     out.push(CockpitElement::Wall(e));
                 }
                 Draw::Pic(path, r) => {
                     let Some(buf) = self.settings.as_ref().and_then(|s| s.thumbs.get(&path)) else { continue };
                     let r = px.rect(r);
-                    let e = TextureRenderElement::from_texture_buffer(
-                        Point::from((r.loc.x as f64, r.loc.y as f64)),
-                        buf,
-                        (a < 1.0).then_some(a),
-                        None,
-                        Some(r.size),
-                        Kind::Unspecified,
-                    );
+                    let e = picture(buf, r, a);
                     out.push(CockpitElement::Wall(e));
                 }
                 Draw::Ghost(g, seat) => {

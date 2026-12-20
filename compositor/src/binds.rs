@@ -1,5 +1,5 @@
 //! The user's own keys: Mod and a letter start a program, or go to it when it is open already.
-//! "bind e nautilus" in the drive line adds one, "bind e off" takes it away.
+//! "bind e nautilus" (or "bind t notes", an app's name) in the drive line adds one, "bind e off" takes it away.
 
 use crate::Desk;
 
@@ -31,6 +31,9 @@ pub fn program(cmd: &str) -> &str {
 
 /// Its name for people: what the menu calls it, else "firefox" → "Firefox".
 pub fn label(cmd: &str) -> String {
+    if let Some(name) = crate::launcher::name_of(cmd) {
+        return name;
+    }
     let p = program(cmd);
     if let Some((name, _)) = crate::launcher::app_of(p) {
         return name;

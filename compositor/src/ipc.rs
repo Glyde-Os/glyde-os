@@ -103,6 +103,7 @@ impl Desk {
                 self.config.resume = arg == "on";
                 self.config.save();
             }
+            "wallpaper" if arg == "next" || arg == "prev" => self.next_wallpaper(if arg == "next" { 1 } else { -1 }),
             "wallpaper" if !arg.is_empty() => {
                 let p = std::path::PathBuf::from(arg);
                 let w = if p.is_file() {

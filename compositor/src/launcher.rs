@@ -62,7 +62,8 @@ pub enum Row {
     /// clear every message
     ClearAll(usize),
     /// an app to get from the store (store.rs)
-    Get(crate::store::Entry),
+    /// (asked for with "get", or Enter was pressed once already)
+    Get(crate::store::Entry, bool),
     /// an app got from the store, to remove; true once asked to make sure
     Remove(crate::store::Entry, bool),
 }
@@ -95,7 +96,7 @@ impl Row {
             Row::Device(_) | Row::Pair(..) => "BLUETOOTH",
             Row::Radio(_) | Row::Switch(..) | Row::Quiet(_) => "RADIO",
             Row::Chat(_) | Row::NewChat => "CLAUDE CONVERSATIONS",
-            Row::Get(_) => "GET APPS",
+            Row::Get(..) => "GET APPS",
             Row::Remove(..) => "REMOVE APPS",
         }
     }
@@ -123,14 +124,14 @@ impl Row {
             Row::Pair(p, true) => format!("Yes, {} shows {}", p.name, p.code),
             Row::Pair(_, false) => "No".into(),
             Row::Bind(k, c) if c.is_empty() => format!("{} does nothing", k.to_ascii_uppercase()),
-            Row::Bind(k, c) => format!("{} starts {c}", k.to_ascii_uppercase()),
+            Row::Bind(k, c) => format!("{} starts {}", k.to_ascii_uppercase(), crate::binds::label(c)),
             Row::Weather(w) if w.is_empty() => "No weather on the road".into(),
             Row::Weather(w) => format!("The weather in {w} on the road"),
             Row::Dnd(true) => "Do not disturb is on: messages wait here quietly".into(),
             Row::Dnd(false) => "Do not disturb".into(),
             Row::ClearAll(n) => format!("Clear all {n} messages"),
-            Row::Get(e) if e.summary.is_empty() => e.name.clone(),
-            Row::Get(e) => format!("{}  \u{2014}  {}", e.name, e.summary),
+            Row::Get(e, _) if e.summary.is_empty() => e.name.clone(),
+            Row::Get(e, _) => format!("{}  \u{2014}  {}", e.name, e.summary),
             Row::Remove(e, _) => format!("Remove {}", e.name),
         }
     }
@@ -179,8 +180,8 @@ impl Row {
             Row::Power(..) => String::new(),
             Row::Dnd(on) => if *on { "switch off" } else { "switch on" }.into(),
             Row::ClearAll(_) => "enter".into(),
-            Row::Get(e) if e.from() == crate::store::Source::Arch => "get: Arch \u{00b7} password".into(),
-            Row::Get(_) => "get: Flathub".into(),
+            Row::Get(e, _) if e.from() == crate::store::Source::Arch => "get: Arch \u{00b7} password".into(),
+            Row::Get(..) => "get: Flathub".into(),
             Row::Remove(_, true) => "Enter again: removes it".into(),
             Row::Remove(e, _) => e.from().name().into(),
         }
@@ -210,7 +211,7 @@ impl Row {
             Row::Bind(k, _) => k.to_ascii_uppercase().to_string(),
             Row::Dnd(_) => "Q".into(),
             Row::ClearAll(_) => "x".into(),
-            Row::Get(e) | Row::Remove(e, _) => e.name.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default(),
+            Row::Get(e, _) | Row::Remove(e, _) => e.name.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default(),
             Row::File(p) if p.is_dir() => "/".into(),
             Row::File(p) => p
                 .extension()
@@ -369,6 +370,32 @@ fn parse(text: &str) -> Option<App> {
         .replace("%%", "%");
     let words = format!("{} {generic} {keywords}", name.to_lowercase());
     Some(App { name, exec, terminal, words })
+}
+
+/// "open notes", "start notes": the part after the first word.
+fn opened(q: &str) -> Option<&str> {
+    let (first, rest) = q.split_once(' ')?;
+    let rest = rest.trim();
+    (matches!(first, "open" | "start" | "launch") && rest.chars().count() >= 2).then_some(rest)
+}
+
+/// What starts the app people call `said`: its whole name ("Glyde Notes"), or a part that begins
+/// one of its words ("notes"). Text apps are left out: they'd need a terminal around them.
+fn command_for(apps: &[App], said: &str) -> Option<String> {
+    let said = said.trim().to_lowercase();
+    let whole = |a: &&App| a.name.to_lowercase() == said;
+    let part = |a: &&App| {
+        let n = a.name.to_lowercase();
+        n.match_indices(&said).any(|(i, _)| i == 0 || n[..i].ends_with(' '))
+    };
+    let mut windows = apps.iter().filter(|a| !a.terminal);
+    let app = windows.clone().find(whole).or_else(|| windows.find(part))?;
+    Some(app.exec.clone())
+}
+
+/// The app started by exactly this command line.
+pub fn name_of(exec: &str) -> Option<String> {
+    known_apps().into_iter().find(|a| a.exec == exec).map(|a| a.name)
 }
 
 static APPS: std::sync::Mutex<Vec<App>> = std::sync::Mutex::new(Vec::new());
@@ -737,7 +764,7 @@ impl Launcher {
         if let Some((get, words)) = crate::store::asked(&self.query) {
             if get {
                 let have: Vec<String> = self.apps.iter().map(|a| a.name.clone()).collect();
-                rows.extend(crate::store::search(words, STORE_MANY, &have).into_iter().map(Row::Get));
+                rows.extend(crate::store::search(words, STORE_MANY, &have).into_iter().map(|e| Row::Get(e, true)));
             } else {
                 rows.extend(crate::store::search_installed(words, STORE_MANY).into_iter().map(|e| Row::Remove(e, false)));
             }
@@ -772,16 +799,27 @@ impl Launcher {
         }
         if let Some(b) = self.query.trim().get(..5).filter(|w| w.eq_ignore_ascii_case("bind ")).and_then(|_| crate::binds::parse(&self.query.trim()[5..])) {
             let (k, cmd) = b;
-            rows.push(Row::Bind(k, if cmd.eq_ignore_ascii_case("off") { String::new() } else { cmd }));
+            // "bind t notes": a program, or an app by the name in the menu
+            let cmd = match cmd.split_whitespace().next() {
+                _ if cmd.eq_ignore_ascii_case("off") => String::new(),
+                Some(p) if !crate::state::which(p) => command_for(&self.apps, &cmd).unwrap_or(cmd),
+                _ => cmd,
+            };
+            rows.push(Row::Bind(k, cmd));
         }
         if let Some(a) = calculate(&q) {
             rows.push(Row::Answer(a));
         }
+        // "open notes" is Notes
+        let said = opened(&q);
         let mut scored: Vec<(u8, &App)> = self
             .apps
             .iter()
             .filter_map(|a| {
                 let name = a.name.to_lowercase();
+                if said.is_some_and(|s| name.split_whitespace().any(|w| w.starts_with(s)) || name.starts_with(s)) {
+                    return Some((1, a));
+                }
                 let score = if q.is_empty() || name.starts_with(&q) {
                     0
                 } else if name.split_whitespace().any(|w| w.starts_with(&q)) {
@@ -806,13 +844,18 @@ impl Launcher {
         rows.extend(scored.into_iter().take(apps).map(|(_, a)| Row::App(a.clone())));
         rows.extend(called.map(Row::Radio));
         rows.extend(power.map(|p| Row::Power(p, false)));
+        // a whole sentence is for AXEL, before the store's guesses
+        let sentence = !named && !self.axel_first && q.split_whitespace().count() >= 3;
+        if sentence {
+            rows.push(Row::Axel(self.query.trim().to_string()));
+        }
         // no app of the PC by that name: the best of the store's
         if !named && q.chars().count() >= 3 {
             let have: Vec<String> = self.apps.iter().map(|a| a.name.clone()).collect();
-            rows.extend(crate::store::search(&q, STORE_FEW, &have).into_iter().map(Row::Get));
+            rows.extend(crate::store::search(&q, STORE_FEW, &have).into_iter().map(|e| Row::Get(e, false)));
         }
         rows.extend(self.files.iter().cloned().map(Row::File));
-        if !q.is_empty() {
+        if !q.is_empty() && !sentence {
             if self.axel_first && !named {
                 rows.insert(0, Row::Axel(self.query.trim().to_string()));
             } else {
@@ -987,7 +1030,17 @@ impl Desk {
                 self.say_for(&format!("Starting {}\u{2026}", app.name), Duration::from_secs(30), None);
             }
             Some(Row::Answer(a)) => self.say(&format!("{} = {a}", l.query.trim())),
-            Some(Row::Get(e)) => self.store_do(e, false),
+            // the store's best guess, never asked for by "get": one Enter too many must not install it
+            Some(Row::Get(e, false)) => {
+                let name = e.name.clone();
+                let mut l = l;
+                if let Some(Row::Get(_, sure)) = l.rows.get_mut(l.selected) {
+                    *sure = true;
+                }
+                self.launcher = Some(l);
+                self.say(&format!("Enter again: gets {name}"));
+            }
+            Some(Row::Get(e, true)) => self.store_do(e, false),
             Some(Row::Remove(_, false)) => {
                 let mut l = l;
                 if let Some(Row::Remove(_, sure)) = l.rows.get_mut(l.selected) {
@@ -1178,6 +1231,41 @@ mod tests {
         assert_eq!(a.exec, "foo --new");
         assert!(a.words.contains("qux"));
         assert!(parse("[Desktop Entry]\nType=Application\nName=X\nExec=x\nNoDisplay=true\n").is_none());
+    }
+
+    #[test]
+    fn open_an_app() {
+        let app = |name: &str| App { name: name.into(), exec: name.into(), terminal: false, words: String::new() };
+        let rows = |q: &str| {
+            let mut l = Launcher { query: q.into(), apps: vec![app("Glyde Music"), app("Glyde Notes")], ..Default::default() };
+            l.filter();
+            l.rows
+        };
+        assert!(matches!(&rows("open notes")[0], Row::App(a) if a.name == "Glyde Notes"));
+        assert!(matches!(&rows("start Glyde music")[0], Row::App(a) if a.name == "Glyde Music"));
+        // a sentence: AXEL first, and once
+        let r = rows("what shall we eat tonight");
+        assert!(matches!(&r[0], Row::Axel(_)));
+        assert_eq!(r.iter().filter(|r| matches!(r, Row::Axel(_))).count(), 1);
+        // the store's guesses need a second Enter
+        assert!(!rows("opennotes").iter().any(|r| matches!(r, Row::Get(_, true))));
+        assert_eq!((opened("open notes"), opened("opening hours"), opened("open")), (Some("notes"), None, None));
+    }
+
+    #[test]
+    fn apps_by_name() {
+        let app = |name: &str, exec: &str, terminal| App { name: name.into(), exec: exec.into(), terminal, words: String::new() };
+        let apps = [
+            app("Glyde Music", "glyde-music", false),
+            app("Glyde Notes", "glyde-notes", false),
+            app("Chess", "flatpak run org.gnome.Chess", false),
+            app("Notes in text", "textnotes", true),
+        ];
+        assert_eq!(command_for(&apps, "notes").as_deref(), Some("glyde-notes"));
+        assert_eq!(command_for(&apps, "Glyde Music").as_deref(), Some("glyde-music"));
+        assert_eq!(command_for(&apps, "chess").as_deref(), Some("flatpak run org.gnome.Chess"));
+        assert_eq!(command_for(&apps, "otes"), None);
+        assert_eq!(command_for(&apps, "spotify"), None);
     }
 
     #[test]

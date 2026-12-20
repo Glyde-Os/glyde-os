@@ -46,6 +46,8 @@ pub struct Wallpaper {
     pub texture: Option<TextureBuffer<GlesTexture>>,
     /// a decoded picture waiting to be uploaded: (pixels RGBA, size, for which path)
     pending: Option<Decoded>,
+    /// the next picture, read before the change begins
+    ahead: Option<Decoded>,
     /// thumbnails for the settings page, waiting to be uploaded
     thumbs: Vec<Decoded>,
     tx: Sender<(bool, Decoded)>,
@@ -66,11 +68,14 @@ pub fn init(event_loop: &smithay::reexports::calloop::LoopHandle<'static, Desk>)
                 } else if state.config.wallpaper == Wall::Image(pic.2.clone()) {
                     state.wallpaper.pending = Some(pic);
                     state.needs_redraw = true;
+                } else if state.wall_change.as_ref().is_some_and(|c| c.to == Wall::Image(pic.2.clone())) {
+                    state.wallpaper.ahead = Some(pic);
+                    state.needs_redraw = true;
                 }
             }
         })
         .expect("wallpaper channel");
-    Wallpaper { texture: None, pending: None, thumbs: Vec::new(), tx, todo: Default::default() }
+    Wallpaper { texture: None, pending: None, ahead: None, thumbs: Vec::new(), tx, todo: Default::default() }
 }
 
 /// Memory used for reading pictures goes back to the system.
@@ -157,10 +162,12 @@ pub fn pictures(max: usize) -> Vec<PathBuf> {
     found.into_iter().take(max).map(|(_, p)| p).collect()
 }
 
-/// Super+W: the next wallpaper, through a short dip to black. Dark by `DOWN`, the new one put on
-/// then, kept dark until it is ready (a picture loads in a thread, at most `WAIT`), and up in `UP`.
+/// Super+W: the next wallpaper, through a short dip to black. A picture is read first, while the
+/// old one still shows (at most `WAIT`); then dark by `DOWN`, the new one put on, and up in `UP`.
 pub struct WallChange {
-    at: std::time::Instant,
+    asked: std::time::Instant,
+    /// when the dip began (none: the new picture is still being read)
+    at: Option<std::time::Instant>,
     to: Wall,
     put: bool,
     ready_at: Option<std::time::Instant>,
@@ -204,17 +211,47 @@ impl Desk {
         // already dark: just a different one comes up
         let started = match &self.wall_change {
             Some(c) if !c.put || c.ready_at.is_none_or(|r| r.elapsed().as_secs_f32() < UP * 0.5) => c.at,
-            _ => std::time::Instant::now(),
+            _ => None,
         };
-        self.wall_change = Some(WallChange { at: started, to, put: false, ready_at: None });
+        self.wallpaper.ahead = None;
+        if let Wall::Image(p) = &to {
+            self.read_ahead(p.clone());
+        }
+        self.wall_change = Some(WallChange { asked: std::time::Instant::now(), at: started, to, put: false, ready_at: None });
         self.needs_redraw = true;
+    }
+
+    /// Read the picture that comes next. One at a time, and only the last one asked for:
+    /// holding Super+W down doesn't read them all.
+    fn read_ahead(&self, p: PathBuf) {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        static TURN: AtomicU32 = AtomicU32::new(0);
+        static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let turn = TURN.fetch_add(1, Ordering::Relaxed) + 1;
+        let (size, tx) = ((self.pixels.w, self.pixels.h), self.wallpaper.tx.clone());
+        std::thread::spawn(move || {
+            let _one = ONE.lock();
+            if TURN.load(Ordering::Relaxed) == turn {
+                if let Some((px, sz)) = decode(&p, size) {
+                    let _ = tx.send((false, (px, sz, p)));
+                }
+                give_back();
+            }
+        });
     }
 
     /// While a change is under way: how dark it is now (0..1), and the new wallpaper put on at the bottom.
     pub fn wall_change_dark(&mut self) -> f32 {
         let Some(c) = self.wall_change.as_mut() else { return 0.0 };
         self.needs_redraw = true;
-        let t = c.at.elapsed().as_secs_f32();
+        if c.at.is_none() {
+            let ready = !matches!(c.to, Wall::Image(_)) || self.wallpaper.ahead.is_some() || c.asked.elapsed().as_secs_f32() > WAIT;
+            if !ready {
+                return 0.0;
+            }
+            c.at = Some(std::time::Instant::now());
+        }
+        let t = c.at.map_or(0.0, |a| a.elapsed().as_secs_f32());
         if t < DOWN {
             let k = t / DOWN;
             return k * k * (3.0 - 2.0 * k);
@@ -223,12 +260,18 @@ impl Desk {
             c.put = true;
             self.config.wallpaper = c.to.clone();
             self.config.save();
-            self.load_wallpaper();
+            if matches!(self.config.wallpaper, Wall::Image(_)) {
+                // (when it is still being read, it comes by itself)
+                self.wallpaper.texture = None;
+                self.wallpaper.pending = self.wallpaper.ahead.take();
+            } else {
+                self.load_wallpaper();
+            }
             return 1.0;
         }
         let c = self.wall_change.as_mut().unwrap();
         if c.ready_at.is_none() {
-            let ready = !matches!(self.config.wallpaper, Wall::Image(_)) || self.wallpaper.texture.is_some() || t > DOWN + WAIT;
+            let ready = !matches!(self.config.wallpaper, Wall::Image(_)) || self.wallpaper.texture.is_some() || c.asked.elapsed().as_secs_f32() > DOWN + 2.0 * WAIT;
             if !ready {
                 return 1.0;
             }
