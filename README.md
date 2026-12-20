@@ -18,7 +18,7 @@ window juggling. The app you use fills the windshield; one dash along the bottom
   account, or a local model. Glyde works fully without one. His voice and hearing run on your own machine.
 - **The rest you need** — several screens, touch, screen lock, battery warnings, system updates, a safe-mode boot entry.
 
-Website: **https://glyde-os.github.io** · Video: **[the 3-minute tour on YouTube](https://www.youtube.com/watch?v=OTj58ZFoawI)**
+Website: **https://glyde-os.github.io** · Video: **[what Glyde can do, 6 minutes on YouTube](https://www.youtube.com/watch?v=11-TY7H3FNg)**
 
 > **Status: early (0.1).** Used daily, installed fresh on real laptops and tested in virtual machines. Expect rough edges, and please
 > report what you find in [Issues](../../issues).
