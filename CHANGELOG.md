@@ -3,7 +3,12 @@
 Installed Glyde gets these through **Settings → Update**; log out and back in afterwards.
 Found a problem? Tell us in [Issues](../../issues).
 
-## 0.1.14, with a new ISO
+## 0.1.15 (20 December 2026)
+From a comment on Reddit, about the slow start in our video:
+- Glyde Files, Notes, Music, Pictures and the Store open about four times faster: around 0.3 seconds instead of 1.2 to 1.4. Glyde keeps one app process ready and waiting; it uses about 40 MB of memory, and PCs with less than about 3.5 GB don't do it.
+- Opening several apps at the very same time, only the first is faster. The browser starts as before.
+
+## 0.1.14, with a new ISO (18 December 2026)
 From trying Glyde as a new user would:
 - The live USB no longer fills up within minutes. AXEL's voice (300 MB) was downloaded there by itself, and then the browser and other apps could not start. The live system also has more room now.
 - AXEL's voice is downloaded only after you choose an AI for him, never by itself.
