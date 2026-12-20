@@ -12,6 +12,9 @@ pub enum Wall {
 #[derive(Clone, Debug)]
 pub struct Config {
     pub wallpaper: Wall,
+    /// the look: "today", or a period theme (era.rs ERAS), and whether its own road is the wallpaper
+    pub theme: String,
+    pub theme_road: bool,
     /// accent colour name, see cockpit::ACCENTS
     pub accent: String,
     /// "auto" (Super in a real session, Alt when nested), "alt" or "super"
@@ -61,7 +64,7 @@ pub struct Config {
 
 impl Default for Config {
     fn default() -> Self {
-        Self { wallpaper: Wall::Live("drive".into()), accent: "red".into(), mod_key: "auto".into(), keyboard: String::new(), lock_after: 10, lock: "auto".into(), screen_off: 15, ignition: true, dashboard: false, dash_top: false, dash_clear: false, axel_voice: "always".into(), dnd: false, music: true, weather: String::new(), screens: "mirror".into(), scale: "auto".into(), dress: true, updates: true, binds: crate::binds::defaults(), calendar: String::new(), resume: true, brain: String::new(), split: crate::cockpit::SPLIT }
+        Self { wallpaper: Wall::Live("drive".into()), theme: "today".into(), theme_road: true, accent: "red".into(), mod_key: "auto".into(), keyboard: String::new(), lock_after: 10, lock: "auto".into(), screen_off: 15, ignition: true, dashboard: false, dash_top: false, dash_clear: false, axel_voice: "always".into(), dnd: false, music: true, weather: String::new(), screens: "mirror".into(), scale: "auto".into(), dress: true, updates: true, binds: crate::binds::defaults(), calendar: String::new(), resume: true, brain: String::new(), split: crate::cockpit::SPLIT }
     }
 }
 
@@ -93,6 +96,8 @@ impl Config {
                         c.wallpaper = Wall::Image(p.into());
                     }
                 }
+                "theme" => c.theme = if crate::era::known(v) { v.into() } else { "today".into() },
+                "theme_road" => c.theme_road = v != "off",
                 "accent" => c.accent = v.into(),
                 "mod" => c.mod_key = v.into(),
                 "keyboard" => c.keyboard = v.into(),
@@ -126,6 +131,14 @@ impl Config {
         c
     }
 
+    /// The wallpaper to show: a period theme brings its road, until another one is chosen.
+    pub fn wall(&self) -> Wall {
+        if crate::era::on() && self.theme_road {
+            return Wall::Live("drive".into());
+        }
+        self.wallpaper.clone()
+    }
+
     pub fn save(&self) {
         let wall = match &self.wallpaper {
             Wall::Live(n) => format!("live:{n}"),
@@ -144,6 +157,10 @@ impl Config {
         let text = text + &format!(
             "# other programs wear Glyde's colours, and system updates are looked for once a day\ndress = {}\nupdates = {}\n# with another screen plugged in: mirror, other, this\nscreens = {}\n# how large everything is drawn: auto (from the screen's size), 1, 1.25, 1.5, 1.75, 2, 2.5, 3\nscale = {}\n# the dash: along the bottom or the top, and see-through (on, off; or double-click it)\ndash = {}\ndash_clear = {}\n# AXEL answers aloud: asked (when you ask him aloud, Mod+A), always, off\naxel_voice = {}\n# do not disturb: messages wait in Mod+M without showing (on, off)\ndnd = {}\n# a calendar shown as signs on the road: an .ics address (your calendar's secret iCal link) or file\ncalendar = {}\n# at login the apps of the last drive come back, in their seats (on, off)\nresume = {}\n# AXEL's brain: claude, gemini, codex (ChatGPT), local, off (Settings > AXEL sets it up)\nbrain = {}\n# two apps side by side: the left one's part of the width, in percent (drag the line between them)\nsplit = {:.1}\n",
             on(self.dress), on(self.updates), self.screens, self.scale, if self.dash_top { "top" } else { "bottom" }, on(self.dash_clear), self.axel_voice, on(self.dnd), self.calendar, on(self.resume), self.brain, self.split
+        );
+        let text = text + &format!(
+            "# the look: today, 1900, 1910, 1920; and whether a period's own road is the wallpaper (on), or the one above (off)\ntheme = {}\ntheme_road = {}\n",
+            self.theme, on(self.theme_road)
         );
         let text = text + "# your own keys, with Super\n" + &binds;
         let p = path();

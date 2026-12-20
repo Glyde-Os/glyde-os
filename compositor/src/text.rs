@@ -21,6 +21,8 @@ pub enum Face {
 pub struct Text {
     ui: Option<fontdue::Font>,
     brand: Option<fontdue::Font>,
+    /// the letters of the period theme worn: for reading, for numbers and signs
+    worn: Option<(fontdue::Font, fontdue::Font)>,
     cache: HashMap<(String, u32, [u8; 3], Face), (MemoryRenderBuffer, Size<i32, Logical>)>,
 }
 
@@ -54,13 +56,44 @@ impl Text {
                 .or_else(|| font_file("sans-serif")),
         );
         let brand = load(font_file("Orbitron").filter(|p| p.to_lowercase().contains("orbitron")));
-        Self { ui, brand, cache: HashMap::new() }
+        let mut t = Self { ui, brand, worn: None, cache: HashMap::new() };
+        t.wear();
+        t
+    }
+
+    /// The letters of the theme worn now (era.rs).
+    pub fn wear(&mut self) {
+        let font = |b: &[u8]| fontdue::Font::from_bytes(b, fontdue::FontSettings::default()).ok();
+        self.worn = crate::era::faces().and_then(|(ui, brand)| Some((font(ui)?, font(brand)?)));
+        self.cache.clear();
+    }
+
+    /// The font that has this letter: the theme's, else the plain one.
+    fn for_char(&self, c: char, face: Face) -> Option<&fontdue::Font> {
+        let f = self.font(face)?;
+        if self.worn.is_some() && f.lookup_glyph_index(c) == 0 {
+            return self.ui.as_ref().or(Some(f));
+        }
+        Some(f)
     }
 
     fn font(&self, face: Face) -> Option<&fontdue::Font> {
+        if let Some((ui, brand)) = &self.worn {
+            return Some(if face == Face::Brand { brand } else { ui });
+        }
         match face {
             Face::Brand => self.brand.as_ref().or(self.ui.as_ref()),
             Face::Ui => self.ui.as_ref().or(self.brand.as_ref()),
+        }
+    }
+
+    /// The fancy letters of a period can't be read when small: small signs take its plain ones, larger.
+    pub fn legible(px: f32, face: Face) -> (f32, Face) {
+        match face {
+            _ if !crate::era::on() => (px, face),
+            Face::Brand if px < 13.0 => (px.max(10.0) + 2.0, Face::Ui),
+            Face::Ui => (px.max(12.0), face),
+            _ => (px, face),
         }
     }
 
@@ -74,8 +107,12 @@ impl Text {
 
     /// Width the text would take, without drawing it.
     pub fn width(&self, s: &str, px: f32, face: Face) -> i32 {
-        let Some(font) = self.font(face) else { return 0 };
-        s.chars().map(|c| font.metrics(c, px).advance_width).sum::<f32>().ceil() as i32
+        let (px, face) = Self::legible(px, face);
+        self.width_as(s, px, face)
+    }
+
+    fn width_as(&self, s: &str, px: f32, face: Face) -> i32 {
+        s.chars().filter_map(|c| Some(self.for_char(c, face)?.metrics(c, px).advance_width)).sum::<f32>().ceil() as i32
     }
 
     /// A buffer with the text drawn in `rgb` on transparent, and its size.
@@ -91,13 +128,14 @@ impl Text {
         if !self.cache.contains_key(&key) {
             let font = self.font(face)?;
             let lm = font.horizontal_line_metrics(px)?;
-            let w = self.width(s, px, face).max(1);
+            let w = self.width_as(s, px, face).max(1);
             let h = (lm.ascent - lm.descent).ceil() as i32;
             let baseline = lm.ascent.round() as i32;
             // Argb8888 is B,G,R,A in memory; premultiplied
             let mut data = vec![0u8; (w * h * 4) as usize];
             let mut pen = 0.0f32;
             for c in s.chars() {
+                let Some(font) = self.for_char(c, face) else { continue };
                 let (m, bitmap) = font.rasterize(c, px);
                 let gx = (pen + m.xmin as f32).round() as i32;
                 let gy = baseline - m.height as i32 - m.ymin;

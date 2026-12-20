@@ -795,6 +795,7 @@ impl Desk {
             "wallpaper" => {
                 if crate::wallpaper::LIVE.iter().any(|l| l.0 == arg) {
                     self.config.wallpaper = crate::config::Wall::Live(arg.into());
+                    self.config.theme_road = false;
                     self.config.save();
                     self.load_wallpaper();
                 }

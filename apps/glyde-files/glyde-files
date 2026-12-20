@@ -124,9 +124,14 @@ def accent_hex():
     return "#ff2a1f"
 
 
+def themed(css):
+    """In the period theme worn (glyde_ui, at the start)."""
+    return css
+
+
 def rgba(spec, alpha=1.0):
     c = Gdk.RGBA()
-    c.parse(spec)
+    c.parse(themed(spec))
     c.alpha *= alpha
     return c
 
@@ -500,6 +505,7 @@ class Window(Adw.ApplicationWindow):
         self.dragging = None  # the files dragged from here
 
         self.add_css_class("glyde-files")
+        self.add_css_class("glyde")  # (the period themes' title bars: glyde_ui.py)
         self.store = Gio.ListStore(item_type=Gio.FileInfo)
         self.filter = Gtk.CustomFilter.new(self.keep)
         self.filtered = Gtk.FilterListModel(model=self.store, filter=self.filter)
@@ -2080,18 +2086,21 @@ class App(Adw.Application):
 
     def do_startup(self):
         Adw.Application.do_startup(self)
+        # question boxes in Glyde's look, as in the other Glyde apps; and the period theme, when one is worn
+        sys.path[:0] = [os.path.join(os.path.dirname(os.path.realpath(__file__)), ".."), "/usr/local/lib/glyde"]
+        global themed
+        try:
+            import glyde_ui
+            themed = glyde_ui.themed
+        except ImportError:
+            glyde_ui = None
         self.get_style_manager().set_color_scheme(Adw.ColorScheme.FORCE_DARK)
         Window.ACCENT = accent_hex()
         css = Gtk.CssProvider()
         css.load_from_string(CSS.replace("@A@", Window.ACCENT))
         Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
-        # question boxes in Glyde's look, as in the other Glyde apps
-        sys.path[:0] = [os.path.join(os.path.dirname(os.path.realpath(__file__)), ".."), "/usr/local/lib/glyde"]
-        try:
-            import glyde_ui
+        if glyde_ui:
             glyde_ui.dialogs(Window.ACCENT)
-        except ImportError:
-            pass
 
     def do_activate(self):
         Window(self, GLib.get_home_dir()).present()

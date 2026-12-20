@@ -22,7 +22,7 @@ const BACK: [f32; 3] = [0.059, 0.059, 0.071];
 
 fn foot_ini() -> String {
     let a = crate::cockpit::accent_rgb();
-    format!(
+    let ini = format!(
         "# Glyde's terminal look, written by Glyde. Your own ~/.config/foot/foot.ini replaces it.
 font=monospace:size=12
 pad=16x14
@@ -60,7 +60,38 @@ search-box-match=0f0f12 {acc}
 ",
         acc = hex(a),
         sel = hex(toward(BACK, a, 0.38)),
-    )
+    );
+    if crate::era::on() { period(ini, a) } else { ini }
+}
+
+/// The same terminal in the period theme worn: its paper, and on light paper inks for colours.
+fn period(ini: String, a: [f32; 3]) -> String {
+    let l = crate::era::look();
+    let (paper, ink) = (crate::era::rgb(l.glass), crate::era::rgb(l.text));
+    let inks: &[(&str, &str)] = if l.light {
+        &[
+            ("regular0", "2c2418"), ("regular1", "a02a18"), ("regular2", "3f6420"), ("regular3", "8a5206"), ("regular4", "1d4a78"), ("regular5", "6a3a78"), ("regular6", "1c6460"), ("regular7", "5f4e35"),
+            ("bright0", "7b6747"), ("bright1", "b8321f"), ("bright2", "4b7526"), ("bright3", "9c5a0a"), ("bright4", "265c94"), ("bright5", "7d478c"), ("bright6", "247873"), ("bright7", "1a150d"),
+        ]
+    } else {
+        &[]
+    };
+    let line = |l: &str| -> String {
+        let Some((key, _)) = l.split_once('=') else { return l.into() };
+        let v = match key {
+            "background" => hex(paper),
+            "foreground" => hex(ink),
+            "cursor" | "scrollback-indicator" | "search-box-match" => format!("{} {}", hex(paper), hex(a)),
+            "selection-background" => hex(toward(paper, a, 0.34)),
+            "selection-foreground" => hex(ink),
+            k => match inks.iter().find(|i| i.0 == k) {
+                Some(i) => i.1.into(),
+                None => return l.into(),
+            },
+        };
+        format!("{key}={v}")
+    };
+    ini.lines().map(line).collect::<Vec<_>>().join("\n") + "\n"
 }
 
 /// Glyde's logo (look/logo): the road into the accent's sun, and the word
@@ -77,14 +108,15 @@ const LOGO_ROWS: u32 = 12;
 fn logo_sixel() -> Option<PathBuf> {
     let a = hex(crate::cockpit::accent_rgb());
     let d = dir();
-    let six = d.join(format!("logo2-{a}.sixel"));
+    let six = d.join(format!("logo2-{a}{}.sixel", if crate::era::on() { "-theme" } else { "" }));
     if six.is_file() {
         return Some(six);
     }
     let png = d.join("logo.png");
     let svg = d.join("logo.svg");
-    std::fs::write(&svg, LOGO_SVG.replace("ACCENT", &format!("#{a}"))).ok()?;
-    let ok = std::process::Command::new("rsvg-convert").args(["-w", &LOGO_PX.to_string(), "--background-color", "#0f0f12", "-o"]).arg(&png).arg(&svg).status().is_ok_and(|s| s.success());
+    let drawn = LOGO_SVG.replace("ACCENT", &format!("#{a}"));
+    std::fs::write(&svg, if crate::era::on() { crate::era::recolour(&drawn) } else { drawn }).ok()?;
+    let ok = std::process::Command::new("rsvg-convert").args(["-w", &LOGO_PX.to_string(), "--background-color", &format!("#{:06x}", crate::era::look().glass), "-o"]).arg(&png).arg(&svg).status().is_ok_and(|s| s.success());
     let ok = ok && std::process::Command::new("magick").arg(&png).arg("+dither").arg(format!("sixel:{}", six.display())).status().is_ok_and(|s| s.success());
     ok.then_some(six)
 }

@@ -89,6 +89,8 @@ pub struct Desk {
     pub screen_mm: (i32, i32),
     pub scale: f64,
     pub chrome: Chrome,
+    /// the period theme's pictures
+    pub art: crate::era::Art,
     /// Super in a real session; Alt when nested, because the host desktop keeps Super.
     pub mod_super: bool,
     /// Mod+Space: the app menu
@@ -217,6 +219,7 @@ impl Desk {
         let lock = crate::lock::Lock::new(smithay::wayland::session_lock::SessionLockManagerState::new::<Self, _>(&dh, trusted));
 
         let config = crate::config::Config::load();
+        crate::era::set(&config.theme);
         let mut seat: Seat<Self> = seat_state.new_wl_seat(&dh, "seat0");
         let layout = keyboard_layout(&config);
         let xkb = smithay::input::keyboard::XkbConfig { layout: &layout, ..Default::default() };
@@ -229,6 +232,9 @@ impl Desk {
 
         let socket_name = Self::init_wayland_listener(display, event_loop);
         crate::cockpit::set_accent(&config.accent);
+        if crate::era::on() && crate::dress::may() {
+            crate::era::install_fonts(&data_home());
+        }
         let mod_super = mod_is_super(&config);
 
         Self {
@@ -257,6 +263,7 @@ impl Desk {
             screen_mm: (0, 0),
             scale: 1.0,
             chrome: Chrome::default(),
+            art: Default::default(),
             mod_super,
             launcher: None,
             switcher: None,

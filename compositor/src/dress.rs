@@ -29,7 +29,7 @@ static WORN: OnceLock<Vec<Worn>> = OnceLock::new();
 
 fn files(base: &Path) -> Vec<(PathBuf, String)> {
     let css = |v: u8| format!("{MARK}@import url(\"../glyde/gtk{v}.css\");\n");
-    let ini = format!("{INI_MARK}[Settings]\ngtk-application-prefer-dark-theme=1\n");
+    let ini = format!("{INI_MARK}[Settings]\ngtk-application-prefer-dark-theme={}\n", !crate::era::look().light as u8);
     vec![
         (base.join("gtk-4.0/gtk.css"), css(4)),
         (base.join("gtk-3.0/gtk.css"), css(3)),
@@ -60,6 +60,11 @@ fn write(p: &Path, text: &str) -> std::io::Result<()> {
     std::fs::rename(&new, p)
 }
 
+/// Are other programs ours to dress? Not from a Glyde inside another desktop, unless it is a test.
+pub fn may() -> bool {
+    crate::nested().is_none() || std::env::var_os("GLYDE_DRESS_NESTED").is_some()
+}
+
 /// The colours themselves, in Glyde's own folder.
 pub fn colours(base: &Path) {
     let dir = base.join("glyde");
@@ -70,7 +75,16 @@ pub fn colours(base: &Path) {
     let light = 0.299 * r as f32 + 0.587 * g as f32 + 0.114 * b as f32;
     let on = if light > 110.0 { "#0b0b0d" } else { "#ffffff" };
     for (name, sheet) in [("gtk4.css", include_str!("gtk4.css")), ("gtk3.css", include_str!("gtk3.css"))] {
-        let sheet = sheet.replace("ON_ACCENT", on).replace("ACCENT", &accent);
+        let sheet = if crate::era::on() { crate::era::recolour(sheet) } else { sheet.to_string() };
+        let mut sheet = sheet.replace("ON_ACCENT", on).replace("ACCENT", &accent);
+        if crate::era::on() {
+            // (Glyde's own apps read the first line: glyde_ui.py)
+            let l = crate::era::look();
+            let hex = |c: [f32; 3]| c.iter().map(|v| format!("{:02x}", (v * 255.0).round() as u8)).collect::<String>();
+            let greys = (0..=40).map(|i| hex(crate::era::grey(i as f32 / 40.0))).collect::<Vec<_>>().join(",");
+            let say = format!("/* glyde-theme: {} {} {} | {} | {} */\n", crate::era::ERAS[crate::era::now()].0, if l.light { "light" } else { "dark" }, greys, l.ui, l.brand);
+            sheet = say + &sheet + &format!("\nwindow, popover, dialog, tooltip {{ font-family: \"{}\", sans-serif; }}\n", l.ui);
+        }
         if let Err(e) = std::fs::write(dir.join(name), sheet) {
             tracing::warn!("{name}: {e}");
         }
@@ -295,14 +309,20 @@ fn set_colour_scheme(v: &str) {
     let _ = std::process::Command::new("gsettings").args(["set", "org.gnome.desktop.interface", "color-scheme", v]).status();
 }
 
-/// Apps are told the desktop is dark while the session runs; what was chosen before is kept.
+/// Apps are told the desktop is dark while the session runs (light in a theme on paper); what was
+/// chosen before is kept.
 pub fn use_dark(base: &Path) {
+    let want = if crate::era::look().light { "prefer-light" } else { "prefer-dark" };
     match colour_scheme() {
-        Some(v) if v == "prefer-dark" => {}
+        Some(v) if v == want => {}
         Some(v) => {
-            let _ = std::fs::create_dir_all(base.join("glyde/kept"));
-            let _ = std::fs::write(base.join("glyde/kept/color-scheme"), v);
-            set_colour_scheme("prefer-dark");
+            let kept = base.join("glyde/kept/color-scheme");
+            // (between two themes it is our own that is there)
+            if !kept.exists() {
+                let _ = std::fs::create_dir_all(base.join("glyde/kept"));
+                let _ = std::fs::write(kept, v);
+            }
+            set_colour_scheme(want);
         }
         None => {}
     }
@@ -311,7 +331,7 @@ pub fn use_dark(base: &Path) {
 pub fn stop_dark(base: &Path) {
     let kept = base.join("glyde/kept/color-scheme");
     if let Ok(v) = std::fs::read_to_string(&kept) {
-        if !v.is_empty() && colour_scheme().as_deref() == Some("prefer-dark") {
+        if !v.is_empty() && colour_scheme().is_some_and(|c| c == "prefer-dark" || c == "prefer-light") {
             set_colour_scheme(v.trim());
         }
         let _ = std::fs::remove_file(&kept);

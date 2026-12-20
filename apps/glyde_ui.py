@@ -30,9 +30,92 @@ def accent_hex():
     return "#ff2a1f"
 
 
+def _theme():
+    """The period theme worn (compositor/src/era.rs), from the first line of the same colours; None today."""
+    try:
+        with open(os.path.expanduser("~/.config/glyde/gtk4.css")) as f:
+            m = re.match(r"/\* glyde-theme: (\S+) (light|dark) (\S+) \| (.*?) \| (.*?) \*/", f.readline())
+            return m and {"name": m[1], "light": m[2] == "light", "greys": m[3].split(","), "ui": m[4], "brand": m[5]}
+    except OSError:
+        return None
+
+
+THEME = _theme()
+
+
+def _hex(m):
+    """A grey of Glyde's own becomes the theme's: from its paper to its ink. Colours stay."""
+    v = [int(m[1][i:i + 2], 16) for i in (0, 2, 4)]
+    if max(v) - min(v) >= 33:
+        return m[0]
+    t = (0.299 * v[0] + 0.587 * v[1] + 0.114 * v[2]) / 255 * 40
+    i = min(39, int(t))
+    a, b = THEME["greys"][i], THEME["greys"][i + 1]
+    mix = [round(int(a[k:k + 2], 16) + (int(b[k:k + 2], 16) - int(a[k:k + 2], 16)) * (t - i)) for k in (0, 2, 4)]
+    return "#%02x%02x%02x" % tuple(mix)
+
+
+def themed(css):
+    """A style sheet (or a colour) of Glyde's in the theme worn."""
+    if not THEME:
+        return css
+    css = re.sub(r"#([0-9a-fA-F]{6})(?![0-9a-fA-F])", _hex, css)
+    if THEME["light"]:
+        # light veils on dark glass become dark ones on paper
+        css = re.sub(r"rgba\(255, *255, *255, *([0-9.]+)\)", r"rgba(44, 36, 24, \1)", css)
+    return css.replace("Orbitron", '"%s"' % THEME["brand"])
+
+
+THEME_CSS = {
+    "1900": """
+window.glyde { border: 1px solid #2c2418; }
+.glyde headerbar { border-bottom: 4px double #8c2f1b; min-height: 46px; box-shadow: none; }
+.glyde headerbar .title, .brand-small { font-size: 13pt; letter-spacing: 0; color: #8c2f1b; }
+""",
+    "1910": """
+.glyde headerbar, .glyde .main headerbar, .glyde .side headerbar { background: #1f4231; border-bottom: 3px solid #d9b763; min-height: 46px; box-shadow: inset 0 0 0 3px #1f4231, inset 0 0 0 4px #d9b763; }
+.glyde headerbar, .glyde headerbar label, .glyde headerbar image, .glyde headerbar button { color: #f5ecd6; }
+.glyde headerbar entry, .glyde headerbar entry text, .glyde headerbar entry image { color: #1d1a16; }
+.glyde headerbar entry { background: #faf4e4; }
+.brand-small { font-size: 13pt; letter-spacing: 0; color: #f5ecd6; }
+""",
+    "1920": """
+.glyde headerbar { border-bottom: 4px double #d9ae5f; min-height: 46px; box-shadow: none; }
+.brand-small { font-size: 12pt; letter-spacing: 2px; color: #d9ae5f; }
+window.glyde button, window.glyde entry, popover > contents, dialog.alert floating-sheet > sheet { border-radius: 0; }
+""",
+}
+
+
+def _wear():
+    """Every style sheet an app loads goes through the theme; the theme's own comes last."""
+    if not THEME or getattr(Gtk.CssProvider, "_glyde", False):
+        return
+    load = Gtk.CssProvider.load_from_string
+    Gtk.CssProvider.load_from_string = lambda self, css: load(self, themed(css))
+    Gtk.CssProvider._glyde = True
+    scheme = Adw.StyleManager.set_color_scheme
+    want = Adw.ColorScheme.FORCE_LIGHT if THEME["light"] else Adw.ColorScheme.FORCE_DARK
+    Adw.StyleManager.set_color_scheme = lambda self, _scheme: scheme(self, want)
+
+    def own():
+        d = Gdk.Display.get_default()
+        if d is None:
+            return True
+        p = Gtk.CssProvider()
+        font = 'window, popover, dialog, tooltip { font-family: "%s", sans-serif; font-size: 12pt; font-feature-settings: "dlig" 0, "liga" 0, "lnum" 1; }' % THEME["ui"]
+        load(p, font + THEME_CSS.get(THEME["name"], "").replace("@A@", accent_hex()))
+        Gtk.StyleContext.add_provider_for_display(d, p, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
+        return False
+    GLib.idle_add(own)
+
+
+_wear()
+
+
 def rgba(spec, alpha=1.0):
     c = Gdk.RGBA()
-    c.parse(spec)
+    c.parse(themed(spec))
     c.alpha *= alpha
     return c
 

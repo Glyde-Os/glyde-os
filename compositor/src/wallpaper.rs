@@ -197,7 +197,7 @@ impl Desk {
             return;
         }
         // from the one coming, if a change is still on its way
-        let now = self.wall_change.as_ref().map(|c| c.to.clone()).unwrap_or_else(|| self.config.wallpaper.clone());
+        let now = self.wall_change.as_ref().map(|c| c.to.clone()).unwrap_or_else(|| self.config.wall());
         let at = walls.iter().position(|w| *w == now).map(|i| i as i32).unwrap_or(-1);
         let n = walls.len() as i32;
         let i = (at + step).rem_euclid(n) as usize;
@@ -259,6 +259,7 @@ impl Desk {
         if !c.put {
             c.put = true;
             self.config.wallpaper = c.to.clone();
+            self.config.theme_road = false;
             self.config.save();
             if matches!(self.config.wallpaper, Wall::Image(_)) {
                 // (when it is still being read, it comes by itself)
@@ -356,9 +357,9 @@ impl Desk {
     /// The live wallpaper moves only while it can be seen.
     pub fn wallpaper_moving(&self) -> bool {
         // (the dashboard's needles move over a still picture too)
-        let dash = self.drive.cabin.is_some() && (self.config.dashboard || self.chrome.cabin_sunk(false) < 1.0);
+        let dash = self.drive.cabin.is_some() && !crate::era::on() && (self.config.dashboard || self.chrome.cabin_sunk(false) < 1.0);
         !self.lock.on
-            && (matches!(&self.config.wallpaper, Wall::Live(n) if n != "calm") || dash)
+            && (matches!(&self.config.wall(), Wall::Live(n) if n != "calm") || dash)
             && (self.gears.is_empty() || self.home || self.switcher.is_some() || self.settings.is_some())
     }
 
@@ -426,6 +427,7 @@ fn bands(out: &mut Vec<(Draw, f32)>, r: Rect, y0: f32, y1: f32, top: Rgba, botto
 pub fn live(name: &str, r: Rect, t: f32, accent: Rgba) -> Vec<(Draw, f32)> {
     // all drawn by the Living Road's shader: the road (with the dash, or without), the lake
     match name {
+        "drive" if crate::era::on() => return vec![(Draw::Era(r), 1.0)],
         "drive" | "road" => return vec![(Draw::Road(r, 0), 1.0)],
         "horizon" => return vec![(Draw::Road(r, 1), 1.0)],
         "calm" => return vec![(Draw::Road(r, 2), 1.0)],

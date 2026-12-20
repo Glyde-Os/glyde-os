@@ -44,8 +44,35 @@ impl Desk {
         self.needs_redraw = true;
     }
 
+    /// Another look: the dash, the road, the letters, the colours of everything.
+    pub fn set_theme(&mut self, name: &str) {
+        if !crate::era::known(name) || self.config.theme == name {
+            return;
+        }
+        self.config.theme = name.into();
+        self.config.theme_road = true;
+        self.config.save();
+        crate::era::set(name);
+        self.text.wear();
+        self.relayout(self.layout.size);
+        if crate::dress::may() {
+            crate::era::install_fonts(&crate::state::data_home());
+            if self.config.dress {
+                crate::dress::colours(&crate::config::folder());
+                crate::dress::icons(&crate::state::data_home());
+                crate::dress::use_dark(&crate::config::folder());
+            }
+        }
+        self.load_wallpaper();
+        self.chrome.sweep();
+        self.needs_redraw = true;
+    }
+
     /// The dash see-through, or solid again.
     pub fn toggle_dash_clear(&mut self) {
+        if crate::era::on() {
+            return;
+        }
         self.config.dash_clear = !self.config.dash_clear;
         self.config.save();
         self.needs_redraw = true;

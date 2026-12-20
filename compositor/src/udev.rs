@@ -517,7 +517,7 @@ impl Head {
     where
         E: smithay::backend::renderer::element::RenderElement<GlesRenderer>,
     {
-        match self.compositor.render_frame::<_, _>(renderer, elements, crate::cockpit::BG, flags) {
+        match self.compositor.render_frame::<_, _>(renderer, elements, crate::cockpit::bg(), flags) {
             Ok(result) if !result.is_empty => match self.compositor.queue_frame(()) {
                 Ok(()) => {
                     self.flip_pending = true;

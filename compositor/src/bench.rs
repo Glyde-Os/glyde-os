@@ -105,7 +105,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         }
         let mut fb = r.bind(tex)?;
         let mut damage = OutputDamageTracker::new((w, h), 1.0, Transform::Normal);
-        damage.render_output(r, &mut fb, 0, &els, if road_on { crate::cockpit::BG } else { [0.0; 4] })?.sync.wait()?;
+        damage.render_output(r, &mut fb, 0, &els, if road_on { crate::cockpit::bg() } else { [0.0; 4] })?.sync.wait()?;
         Ok(())
     };
     let grab = |r: &mut GlesRenderer, tex: &mut GlesTexture| -> Result<Vec<u8>, Box<dyn std::error::Error>> {

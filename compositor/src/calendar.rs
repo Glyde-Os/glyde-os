@@ -10,7 +10,7 @@ use smithay::utils::{Logical, Point};
 
 use crate::{
     agenda::{Agenda, Kind},
-    cockpit::{self, inflate, mix, red, red_dim, red_edge, Align, Chrome, Frame, Gauge, Layout, Rect, Rgba, GLASS, GLASS2, LINE, T_DIM, T_FAINT, T_TEXT},
+    cockpit::{self, inflate, mix, red, red_dim, red_edge, Align, Chrome, Frame, Gauge, Layout, Rect, Rgba, glass, glass2, rule, t_dim, t_faint, t_text},
     text::{Face, Text},
     Desk,
 };
@@ -192,7 +192,7 @@ fn on_day(agenda: &Agenda, day: Day) -> Vec<(String, String, Rgba)> {
         .map(|i| {
             let tm = crate::agenda::tm_of(i.at);
             let when = if i.all_day { "all day".to_string() } else { format!("{:02}:{:02}", tm.tm_hour, tm.tm_min) };
-            let colour = if i.kind == Kind::Calendar { red() } else { cockpit::AMBER };
+            let colour = if i.kind == Kind::Calendar { red() } else { cockpit::amber() };
             (when, i.what.clone(), colour)
         })
         .collect()
@@ -206,14 +206,14 @@ pub fn paint(f: &mut Frame, cal: &Cal, agenda: &Agenda, p: Rect, has_calendar: b
 
     // the month, and the arrows
     let title = format!("{} {}", MONTHS[(m - 1) as usize], y);
-    f.label(title, p.loc.x + PAD, p.loc.y + 25, 15.0, T_TEXT, Face::Ui, Align::Left);
+    f.label(title, p.loc.x + PAD, p.loc.y + 25, 15.0, t_text(), Face::Ui, Align::Left);
     if (y, m) != (now.0, now.1) && on(Hit::Title) {
         let tw = text.width(&format!("{} {}", MONTHS[(m - 1) as usize], y), 15.0, Face::Ui);
-        f.label("TODAY", p.loc.x + PAD + tw + 10, p.loc.y + 26, 9.0, T_FAINT, Face::Brand, Align::Left);
+        f.label("TODAY", p.loc.x + PAD + tw + 10, p.loc.y + 26, 9.0, t_faint(), Face::Brand, Align::Left);
     }
     let (prev, next) = arrows(p);
     for (r, h, back) in [(prev, Hit::Prev, true), (next, Hit::Next, false)] {
-        let ink = if on(h) { T_TEXT } else { T_DIM };
+        let ink = if on(h) { t_text() } else { t_dim() };
         // a chevron of two short strokes, drawn as small squares
         let (cx, cy) = (r.loc.x + 13, r.loc.y + 13);
         for k in 0..5 {
@@ -224,17 +224,17 @@ pub fn paint(f: &mut Frame, cal: &Cal, agenda: &Agenda, p: Rect, has_calendar: b
             }
         }
         if on(h) {
-            f.push(cockpit::Draw::Round(r, 6, GLASS2));
+            f.push(cockpit::Draw::Round(r, 6, glass2()));
         }
     }
 
     // the weekdays' names, and the weeks' numbers down the left
     let names_y = p.loc.y + HEAD_H + NAMES_H / 2 - 2;
-    f.label("WK", p.loc.x + PAD + WEEK_W / 2 - 4, names_y, 8.0, T_FAINT, Face::Brand, Align::Center);
+    f.label("WK", p.loc.x + PAD + WEEK_W / 2 - 4, names_y, 8.0, t_faint(), Face::Brand, Align::Center);
     for (i, n) in DAYS.iter().enumerate() {
         let x = p.loc.x + PAD + WEEK_W + i as i32 * CELL_W + CELL_W / 2;
         let short: String = n.chars().take(2).collect::<String>().to_uppercase();
-        f.label(short, x, names_y, 9.0, if i >= 5 { T_FAINT } else { T_DIM }, Face::Brand, Align::Center);
+        f.label(short, x, names_y, 9.0, if i >= 5 { t_faint() } else { t_dim() }, Face::Brand, Align::Center);
     }
 
     let marked: std::collections::HashSet<Day> = agenda.items.iter().chain(agenda.calendar.iter()).map(|i| day_of(i.at)).collect();
@@ -243,7 +243,7 @@ pub fn paint(f: &mut Frame, cal: &Cal, agenda: &Agenda, p: Rect, has_calendar: b
         let r = cell(p, i);
         let (cx, cy) = (r.loc.x + r.size.w / 2, r.loc.y + r.size.h / 2);
         if i % 7 == 0 {
-            f.label(iso_week(day.0, day.1, day.2).to_string(), p.loc.x + PAD + WEEK_W / 2 - 4, cy - 1, 9.0, T_FAINT, Face::Brand, Align::Center);
+            f.label(iso_week(day.0, day.1, day.2).to_string(), p.loc.x + PAD + WEEK_W / 2 - 4, cy - 1, 9.0, t_faint(), Face::Brand, Align::Center);
         }
         let this_month = (day.0, day.1) == cal.month;
         let is_today = day == now;
@@ -253,13 +253,13 @@ pub fn paint(f: &mut Frame, cal: &Cal, agenda: &Agenda, p: Rect, has_calendar: b
         } else if !this_month {
             [0.3, 0.29, 0.28]
         } else if i % 7 >= 5 {
-            T_DIM
+            t_dim()
         } else {
-            T_TEXT
+            t_text()
         };
         f.label(day.2.to_string(), cx, cy - 2, 13.0, ink, Face::Ui, Align::Center);
         if marked.contains(&day) {
-            let c = if this_month { red() } else { mix(GLASS, red(), 0.4) };
+            let c = if this_month { red() } else { mix(glass(), red(), 0.4) };
             f.push(cockpit::Draw::Round(Rect::new((cx - 2, cy + 8).into(), (4, 4).into()), 2, c));
         }
         let spot = Rect::new((cx - 15, cy - 14).into(), (30, 28).into());
@@ -269,16 +269,16 @@ pub fn paint(f: &mut Frame, cal: &Cal, agenda: &Agenda, p: Rect, has_calendar: b
                 f.push(cockpit::Draw::Round(spot, 8, red_edge()));
             }
         } else if picked {
-            f.push(cockpit::Draw::Round(inflate(spot, -1), 7, GLASS2));
+            f.push(cockpit::Draw::Round(inflate(spot, -1), 7, glass2()));
             f.push(cockpit::Draw::Round(spot, 8, red_edge()));
         } else if on(Hit::Day(day)) {
-            f.push(cockpit::Draw::Round(spot, 8, GLASS2));
+            f.push(cockpit::Draw::Round(spot, 8, glass2()));
         }
     }
 
     // a thin line, then what's on the picked day
     let line_y = p.loc.y + HEAD_H + NAMES_H + 6 * CELL_H + 9;
-    f.push(cockpit::Draw::Solid(Rect::new((p.loc.x + PAD, line_y).into(), (W - 2 * PAD, 1).into()), LINE));
+    f.push(cockpit::Draw::Solid(Rect::new((p.loc.x + PAD, line_y).into(), (W - 2 * PAD, 1).into()), rule()));
     let (py, pm, pd) = cal.picked;
     let head = if cal.picked == now {
         format!("TODAY, {} {} {}", DAYS[weekday(py, pm, pd) as usize].to_uppercase(), pd, MONTHS[(pm - 1) as usize].to_uppercase())
@@ -286,30 +286,29 @@ pub fn paint(f: &mut Frame, cal: &Cal, agenda: &Agenda, p: Rect, has_calendar: b
         format!("{} {} {}", DAYS[weekday(py, pm, pd) as usize].to_uppercase(), pd, MONTHS[(pm - 1) as usize].to_uppercase())
     };
     let head_y = line_y + 17;
-    f.label(head, p.loc.x + PAD, head_y, 9.0, T_FAINT, Face::Brand, Align::Left);
+    f.label(head, p.loc.x + PAD, head_y, 9.0, t_faint(), Face::Brand, Align::Left);
     let list = on_day(agenda, cal.picked);
     let row0 = head_y + 24;
     if list.is_empty() {
         let hint = if has_calendar { "Nothing planned" } else { "Nothing planned.  Tell AXEL \u{201c}my calendar is \u{2026}\u{201d}" };
         let hint = cockpit::fit(text, hint, 12.0, Face::Ui, W - 2 * PAD);
-        f.label(hint, p.loc.x + PAD, row0, 12.0, T_FAINT, Face::Ui, Align::Left);
+        f.label(hint, p.loc.x + PAD, row0, 12.0, t_faint(), Face::Ui, Align::Left);
     }
     let more = list.len() as i32 - LIST_ROWS;
     for (k, (when, what, colour)) in list.iter().take(LIST_ROWS as usize).enumerate() {
         let yc = row0 + k as i32 * ROW_H;
         if k as i32 == LIST_ROWS - 1 && more > 0 {
-            f.label(format!("and {} more", more + 1), p.loc.x + PAD + 14, yc, 12.0, T_FAINT, Face::Ui, Align::Left);
+            f.label(format!("and {} more", more + 1), p.loc.x + PAD + 14, yc, 12.0, t_faint(), Face::Ui, Align::Left);
             break;
         }
         f.push(cockpit::Draw::Round(Rect::new((p.loc.x + PAD, yc - 3).into(), (6, 6).into()), 3, *colour));
-        f.label(when.clone(), p.loc.x + PAD + 14, yc, 12.0, T_DIM, Face::Ui, Align::Left);
+        f.label(when.clone(), p.loc.x + PAD + 14, yc, 12.0, t_dim(), Face::Ui, Align::Left);
         let x = p.loc.x + PAD + 14 + 62;
         let what = cockpit::fit(text, what, 13.0, Face::Ui, p.loc.x + W - PAD - x);
-        f.label(what, x, yc, 13.0, T_TEXT, Face::Ui, Align::Left);
+        f.label(what, x, yc, 13.0, t_text(), Face::Ui, Align::Left);
     }
 
-    f.push(cockpit::Draw::Round(p, 12, GLASS));
-    f.push(cockpit::Draw::Round(inflate(p, 1), 13, LINE));
+    f.panel(p, 12, glass(), rule());
 }
 
 // ---- the desk's side

@@ -14,7 +14,7 @@ use smithay::{
     utils::{Logical, Rectangle, Size, Transform},
 };
 
-use crate::cockpit::BG;
+use crate::cockpit::bg;
 
 /// Draw `elements` off-screen and read the picture back: RGBA bytes, `region` of the screen.
 pub fn capture<E: RenderElement<GlesRenderer>>(
@@ -27,7 +27,7 @@ pub fn capture<E: RenderElement<GlesRenderer>>(
     let mut tex: GlesTexture = renderer.create_buffer(Fourcc::Abgr8888, (w, h).into())?;
     let mut fb = renderer.bind(&mut tex)?;
     let mut damage = OutputDamageTracker::new((w, h), 1.0, Transform::Normal);
-    damage.render_output(renderer, &mut fb, 0, elements, BG)?;
+    damage.render_output(renderer, &mut fb, 0, elements, bg())?;
     let r = Rectangle::new((region.loc.x, region.loc.y).into(), (region.size.w, region.size.h).into());
     let mapping = renderer.copy_framebuffer(&fb, r, Fourcc::Abgr8888)?;
     Ok(renderer.map_texture(&mapping)?.to_vec())

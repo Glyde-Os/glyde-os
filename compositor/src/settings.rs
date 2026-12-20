@@ -13,16 +13,17 @@ use crate::{
     wallpaper, Desk,
 };
 
-pub const SECTIONS: &[&str] = &["Wallpaper", "Look", "Sound", "Network", "AXEL", "Display", "Keys", "Update", "About"];
-pub const WALLPAPER: usize = 0;
-pub const LOOK: usize = 1;
-pub const SOUND: usize = 2;
-pub const NETWORK: usize = 3;
-pub const AXEL: usize = 4;
-pub const DISPLAY: usize = 5;
-pub const KEYS: usize = 6;
-pub const UPDATE: usize = 7;
-pub const ABOUT: usize = 8;
+pub const SECTIONS: &[&str] = &["Theme", "Wallpaper", "Look", "Sound", "Network", "AXEL", "Display", "Keys", "Update", "About"];
+pub const THEME: usize = 0;
+pub const WALLPAPER: usize = 1;
+pub const LOOK: usize = 2;
+pub const SOUND: usize = 3;
+pub const NETWORK: usize = 4;
+pub const AXEL: usize = 5;
+pub const DISPLAY: usize = 6;
+pub const KEYS: usize = 7;
+pub const UPDATE: usize = 8;
+pub const ABOUT: usize = 9;
 const NAV_W: i32 = 240;
 const PAD: i32 = 44;
 const TILE_W: i32 = 224;
@@ -63,6 +64,8 @@ const SHORTCUTS: &[(&str, &str)] = &[
 #[derive(Clone, Debug, PartialEq)]
 pub enum Control {
     Section(usize),
+    /// a period theme, or today (era.rs)
+    Theme(&'static str),
     Wall(Wall),
     Accent(&'static str),
     Volume,
@@ -131,7 +134,7 @@ fn own_memory_mb() -> Option<u64> {
 /// What the settings page needs to know to lay itself out and draw.
 pub struct Ctx<'a> {
     pub page: Rect,
-    pub wall: &'a Wall,
+    pub wall: Wall,
     pub accent: &'a str,
     pub mod_key: &'a str,
     pub vol: Option<(f32, bool)>,
@@ -217,10 +220,19 @@ impl Settings {
                 (Control::Section(i), Rect::new((page.loc.x + 14, page.loc.y + 76 + i as i32 * 40).into(), (NAV_W - 28, 36).into()))
             })
             .collect();
-        out.push((Control::Close, Rect::new((page.loc.x + page.size.w - 20 - 64, page.loc.y + 20).into(), (64, 26).into())));
+        out.push((Control::Close, Rect::new((page.loc.x + page.size.w - 84 - if crate::era::now() == 1 { 34 } else { 0 }, page.loc.y + if crate::era::now() == 1 { 30 } else { 20 }).into(), (64, 26).into())));
         let ct = Self::content(page);
         let y0 = ct.loc.y + 84;
         match self.section {
+            THEME => {
+                // two across, as large as fits
+                let w = ((ct.size.w - 28) / 2).min((ct.size.h - 84 - 2 * 62) / 2 * 16 / 9).clamp(160, 520);
+                let h = w * 9 / 16;
+                for (i, e) in crate::era::ERAS.iter().enumerate() {
+                    let (x, y) = (i as i32 % 2, i as i32 / 2);
+                    out.push((Control::Theme(e.0), Rect::new((ct.loc.x + 4 + x * (w + 28), y0 + y * (h + 62)).into(), (w, h).into())));
+                }
+            }
             WALLPAPER => {
                 let (tw, th) = Self::tile_size(page);
                 let (cols, rows_fit) = Self::grid(page);
@@ -246,7 +258,9 @@ impl Settings {
                 let rx = ct.loc.x + (ct.size.w / 2).max(460);
                 out.push((Control::DashPlace(false), Rect::new((rx, y0 + 170).into(), (110, 34).into())));
                 out.push((Control::DashPlace(true), Rect::new((rx + 120, y0 + 170).into(), (110, 34).into())));
-                out.push((Control::DashClear, Rect::new((rx, y0 + 260).into(), (120, 34).into())));
+                if !crate::era::on() {
+                    out.push((Control::DashClear, Rect::new((rx, y0 + 260).into(), (120, 34).into())));
+                }
             }
             SOUND => {
                 out.push((Control::Volume, Rect::new((ct.loc.x, y0 + 30).into(), (SEGS * 18 - 4, 22).into())));
@@ -322,7 +336,9 @@ impl Settings {
 
         // header of the section
         let (title, about) = match self.section {
+            THEME => ("Theme", "A drive through the years. The bar, the road, the letters, the apps and the lock screen change together."),
             WALLPAPER => ("Wallpaper", "Pictures from Pictures/Wallpapers, or a live one. Scroll for more."),
+            LOOK if crate::era::on() => ("Look", "This theme brings its own colours. The accent below is for Today's look (Settings > Theme)."),
             LOOK => ("Look", "The accent colour lights the dash, the scanner light and the selection."),
             SOUND => ("Sound", "The wheel over VOL on the dash, and the volume keys, do the same."),
             NETWORK => ("Network", "Wi-Fi and Bluetooth; Super + N and Super + Shift + N open their lists too."),
@@ -332,15 +348,15 @@ impl Settings {
             UPDATE => ("Update", "Your system's packages. Nothing is installed until you say so."),
             _ => ("About", "Glyde Desktop: the cockpit of Glyde OS."),
         };
-        f.label(title, ct.loc.x, ct.loc.y + 22, 22.0, c::T_TEXT, Face::Ui, Align::Left);
-        f.label(about, ct.loc.x, ct.loc.y + 54, 12.0, c::T_DIM, Face::Ui, Align::Left);
+        f.label(title, ct.loc.x, ct.loc.y + 22, 22.0, c::t_text(), Face::Ui, Align::Left);
+        f.label(about, ct.loc.x, ct.loc.y + 54, 12.0, c::t_dim(), Face::Ui, Align::Left);
 
         let ring = |f: &mut Frame, r: Rect, rad: i32, on: bool, focus: bool| {
             if on {
                 f.push(Draw::Round(c::inflate(r, 3), rad + 3, c::red()));
                 f.push(Draw::Round(c::inflate(r, 5), rad + 5, c::red_dim()));
             } else if focus {
-                f.push(Draw::Round(c::inflate(r, 3), rad + 3, c::LINE));
+                f.push(Draw::Round(c::inflate(r, 3), rad + 3, c::rule()));
             }
         };
         let segments = |f: &mut Frame, r: Rect, v: f32| {
@@ -349,25 +365,42 @@ impl Settings {
                 let col = if i < lit { c::red() } else { c::led_off() };
                 f.push(Draw::Solid(Rect::new((r.loc.x + i * 18, r.loc.y).into(), (14, r.size.h).into()), col));
             }
-            f.label(format!("{}%", (v * 100.0).round()), r.loc.x + r.size.w + 20, r.loc.y + r.size.h / 2, 14.0, c::T_TEXT, Face::Brand, Align::Left);
+            f.label(format!("{}%", (v * 100.0).round()), r.loc.x + r.size.w + 20, r.loc.y + r.size.h / 2, 14.0, c::t_text(), Face::Brand, Align::Left);
         };
 
         for (k, r) in &controls {
             let focus = Some(k) == focused.as_ref();
             match k {
                 Control::Section(_) | Control::Close => {}
+                Control::Theme(name) => {
+                    let Some((i, (_, shown, what))) = crate::era::ERAS.iter().enumerate().find(|(_, e)| e.0 == *name) else { continue };
+                    let on = i == crate::era::now();
+                    let y = r.loc.y + r.size.h;
+                    f.label(*shown, r.loc.x, y + 20, 17.0, if on { c::t_red() } else { c::t_text() }, Face::Brand, Align::Left);
+                    let what = c::fit(text, what, 12.0, Face::Ui, r.size.w);
+                    f.label(what, r.loc.x, y + 41, 12.0, c::t_dim(), Face::Ui, Align::Left);
+                    if i == 0 {
+                        // (the only one without a picture: its colours, and its road's lights)
+                        f.push(Draw::Caps(*r, 8, c::glass()));
+                        f.push(Draw::Art("today/card".into(), *r));
+                    } else {
+                        f.push(Draw::Caps(*r, 8, c::glass()));
+                        f.push(Draw::Art(format!("{name}/card"), *r));
+                    }
+                    ring(f, *r, 8, on, focus);
+                }
                 Control::Wall(w) => {
-                    let on = w == cx.wall;
+                    let on = *w == cx.wall;
                     let name = match w {
                         Wall::Live(n) => wallpaper::LIVE.iter().find(|l| l.0 == n).map(|l| l.1.to_string()).unwrap_or_default(),
                         Wall::Image(p) => p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default(),
                     };
                     let name = c::fit(text, &name, 12.0, Face::Ui, r.size.w);
-                    f.label(name, r.loc.x, r.loc.y + r.size.h + 16, 12.0, if on { c::T_TEXT } else { c::T_DIM }, Face::Ui, Align::Left);
+                    f.label(name, r.loc.x, r.loc.y + r.size.h + 16, 12.0, if on { c::t_text() } else { c::t_dim() }, Face::Ui, Align::Left);
                     if matches!(w, Wall::Live(_)) {
                         f.label("LIVE", r.loc.x + 10, r.loc.y + 14, 8.0, c::t_red(), Face::Brand, Align::Left);
                     }
-                    f.push(Draw::Caps(*r, 8, c::GLASS));
+                    f.push(Draw::Caps(*r, 8, c::glass()));
                     match w {
                         Wall::Live(n) => {
                             for (d, a) in wallpaper::live(n, *r, t, c::red()) {
@@ -376,7 +409,7 @@ impl Settings {
                         }
                         Wall::Image(p) => {
                             f.push(Draw::Pic(p.clone(), *r));
-                            f.push(Draw::Solid(*r, c::GLASS2));
+                            f.push(Draw::Solid(*r, c::glass2()));
                         }
                     }
                     ring(f, *r, 8, on, focus);
@@ -384,13 +417,13 @@ impl Settings {
                 Control::Accent(name) => {
                     let (_, shown, rgb) = c::ACCENTS.iter().find(|a| a.0 == *name).unwrap();
                     let on = cx.accent == *name;
-                    f.label(*shown, r.loc.x + r.size.w / 2, r.loc.y + r.size.h + 18, 12.0, if on { c::T_TEXT } else { c::T_DIM }, Face::Ui, Align::Center);
+                    f.label(*shown, r.loc.x + r.size.w / 2, r.loc.y + r.size.h + 18, 12.0, if on { c::t_text() } else { c::t_dim() }, Face::Ui, Align::Center);
                     f.push(Draw::Round(*r, r.size.w / 2, [rgb[0], rgb[1], rgb[2], 1.0]));
                     if on {
-                        f.push(Draw::Round(c::inflate(*r, 4), r.size.w / 2 + 4, c::GLASS));
-                        f.push(Draw::Round(c::inflate(*r, 6), r.size.w / 2 + 6, c::T_TEXT_RGBA));
+                        f.push(Draw::Round(c::inflate(*r, 4), r.size.w / 2 + 4, c::glass()));
+                        f.push(Draw::Round(c::inflate(*r, 6), r.size.w / 2 + 6, c::t_text_rgba()));
                     } else if focus {
-                        f.push(Draw::Round(c::inflate(*r, 4), r.size.w / 2 + 4, c::LINE));
+                        f.push(Draw::Round(c::inflate(*r, 4), r.size.w / 2 + 4, c::rule()));
                     }
                 }
                 Control::Volume | Control::Brightness => {
@@ -398,28 +431,28 @@ impl Settings {
                         Control::Volume => ("VOLUME", cx.vol.map(|(v, m)| if m { 0.0 } else { v }).unwrap_or(0.0)),
                         _ => ("BRIGHTNESS", self.brightness.unwrap_or(0.0)),
                     };
-                    f.label(label, r.loc.x, r.loc.y - 16, 9.0, if focus { c::T_TEXT } else { c::T_FAINT }, Face::Brand, Align::Left);
+                    f.label(label, r.loc.x, r.loc.y - 16, 9.0, if focus { c::t_text() } else { c::t_faint() }, Face::Brand, Align::Left);
                     segments(f, *r, v.min(1.0));
                     if focus {
-                        f.label("Left / Right keys", r.loc.x + r.size.w + 80, r.loc.y + r.size.h / 2, 12.0, c::T_FAINT, Face::Ui, Align::Left);
+                        f.label("Left / Right keys", r.loc.x + r.size.w + 80, r.loc.y + r.size.h / 2, 12.0, c::t_faint(), Face::Ui, Align::Left);
                     }
                 }
                 Control::Mute => {
                     let muted = cx.vol.map(|v| v.1).unwrap_or(false);
                     let s = if muted { "Muted" } else { "Sound on" };
-                    f.label(s, r.loc.x + r.size.w / 2, r.loc.y + r.size.h / 2, 13.0, if muted { c::T_AMBER } else { c::T_TEXT }, Face::Ui, Align::Center);
-                    f.push(Draw::Round(*r, 8, c::GLASS2));
+                    f.label(s, r.loc.x + r.size.w / 2, r.loc.y + r.size.h / 2, 13.0, if muted { c::t_amber() } else { c::t_text() }, Face::Ui, Align::Center);
+                    f.push(Draw::Round(*r, 8, c::glass2()));
                     ring(f, *r, 8, false, focus);
-                    f.push(Draw::Round(c::inflate(*r, 1), 9, c::LINE));
+                    f.push(Draw::Round(c::inflate(*r, 1), 9, c::rule()));
                 }
                 Control::DashPlace(top) => {
                     let on = cx.dash_top == *top;
                     if !*top {
-                        f.label("THE BAR: ALONG THE BOTTOM OR THE TOP", r.loc.x, r.loc.y - 16, 9.0, c::T_DIM, Face::Brand, Align::Left);
+                        f.label("THE BAR: ALONG THE BOTTOM OR THE TOP", r.loc.x, r.loc.y - 16, 9.0, c::t_dim(), Face::Brand, Align::Left);
                     }
                     let s = if *top { "Top" } else { "Bottom" };
-                    f.label(s, r.loc.x + r.size.w / 2, r.loc.y + r.size.h / 2, 13.0, if on { c::T_TEXT } else { c::T_DIM }, Face::Ui, Align::Center);
-                    f.push(Draw::Round(*r, 8, if on { c::sel_bg() } else { c::GLASS2 }));
+                    f.label(s, r.loc.x + r.size.w / 2, r.loc.y + r.size.h / 2, 13.0, if on { c::t_text() } else { c::t_dim() }, Face::Ui, Align::Center);
+                    f.push(Draw::Round(*r, 8, if on { c::sel_bg() } else { c::glass2() }));
                     ring(f, *r, 8, on, focus);
                 }
                 Control::AxelVoice(w) => {
@@ -430,15 +463,15 @@ impl Settings {
                         } else {
                             "AXEL'S VOICE: NOT INSTALLED YET (TOOLS/VOICE-SETUP.SH)"
                         };
-                        f.label(what, r.loc.x, r.loc.y - 16, 9.0, c::T_DIM, Face::Brand, Align::Left);
+                        f.label(what, r.loc.x, r.loc.y - 16, 9.0, c::t_dim(), Face::Brand, Align::Left);
                     }
                     let s = match *w {
                         "always" => "Always",
                         "off" => "Never",
                         _ => "When asked aloud",
                     };
-                    f.label(s, r.loc.x + r.size.w / 2, r.loc.y + r.size.h / 2, 13.0, if on { c::T_TEXT } else { c::T_DIM }, Face::Ui, Align::Center);
-                    f.push(Draw::Round(*r, 8, if on { c::sel_bg() } else { c::GLASS2 }));
+                    f.label(s, r.loc.x + r.size.w / 2, r.loc.y + r.size.h / 2, 13.0, if on { c::t_text() } else { c::t_dim() }, Face::Ui, Align::Center);
+                    f.push(Draw::Round(*r, 8, if on { c::sel_bg() } else { c::glass2() }));
                     ring(f, *r, 8, on, focus);
                 }
                 Control::Screens(w) => {
@@ -448,38 +481,38 @@ impl Settings {
                         "this" => "Only this one",
                         _ => "The same on both",
                     };
-                    f.label(s, r.loc.x + r.size.w / 2, r.loc.y + r.size.h / 2, 13.0, if on { c::T_TEXT } else { c::T_DIM }, Face::Ui, Align::Center);
-                    f.push(Draw::Round(*r, 8, if on { c::sel_bg() } else { c::GLASS2 }));
+                    f.label(s, r.loc.x + r.size.w / 2, r.loc.y + r.size.h / 2, 13.0, if on { c::t_text() } else { c::t_dim() }, Face::Ui, Align::Center);
+                    f.push(Draw::Round(*r, 8, if on { c::sel_bg() } else { c::glass2() }));
                     ring(f, *r, 8, on, focus);
                 }
                 Control::Scale(v) => {
                     let on = cx.scale == *v || (crate::scale::parse(cx.scale) == crate::scale::parse(v) && *v != "auto");
                     let s = crate::scale::label(v);
-                    f.label(s, r.loc.x + r.size.w / 2, r.loc.y + r.size.h / 2, 13.0, if on { c::T_TEXT } else { c::T_DIM }, Face::Ui, Align::Center);
-                    f.push(Draw::Round(*r, 8, if on { c::sel_bg() } else { c::GLASS2 }));
+                    f.label(s, r.loc.x + r.size.w / 2, r.loc.y + r.size.h / 2, 13.0, if on { c::t_text() } else { c::t_dim() }, Face::Ui, Align::Center);
+                    f.push(Draw::Round(*r, 8, if on { c::sel_bg() } else { c::glass2() }));
                     ring(f, *r, 8, on, focus);
                 }
                 Control::LockAfter(m) => {
                     let on = cx.lock_after == *m;
                     let s = if *m == 0 { "Never".to_string() } else { format!("{m} min") };
-                    f.label(s, r.loc.x + r.size.w / 2, r.loc.y + r.size.h / 2, 13.0, if on { c::T_TEXT } else { c::T_DIM }, Face::Ui, Align::Center);
-                    f.push(Draw::Round(*r, 8, if on { c::sel_bg() } else { c::GLASS2 }));
+                    f.label(s, r.loc.x + r.size.w / 2, r.loc.y + r.size.h / 2, 13.0, if on { c::t_text() } else { c::t_dim() }, Face::Ui, Align::Center);
+                    f.push(Draw::Round(*r, 8, if on { c::sel_bg() } else { c::glass2() }));
                     ring(f, *r, 8, on, focus);
                 }
                 Control::Report => {
-                    f.label("SOMETHING WRONG?", r.loc.x, r.loc.y - 16, 9.0, c::T_DIM, Face::Brand, Align::Left);
-                    f.label("Report a problem", r.loc.x + r.size.w / 2, r.loc.y + r.size.h / 2, 13.0, c::T_TEXT, Face::Ui, Align::Center);
-                    f.push(Draw::Round(*r, 8, c::GLASS2));
+                    f.label("SOMETHING WRONG?", r.loc.x, r.loc.y - 16, 9.0, c::t_dim(), Face::Brand, Align::Left);
+                    f.label("Report a problem", r.loc.x + r.size.w / 2, r.loc.y + r.size.h / 2, 13.0, c::t_text(), Face::Ui, Align::Center);
+                    f.push(Draw::Round(*r, 8, c::glass2()));
                     ring(f, *r, 8, false, focus);
                     let y = r.loc.y + r.size.h + 20;
-                    f.label("Opens a form on GitHub with your Glyde version and PC model filled in. You can read and change it all;", r.loc.x, y, 12.0, c::T_DIM, Face::Ui, Align::Left);
-                    f.label("nothing is sent until you press Create there. It is public, and needs a free GitHub account.", r.loc.x, y + 20, 12.0, c::T_DIM, Face::Ui, Align::Left);
+                    f.label("Opens a form on GitHub with your Glyde version and PC model filled in. You can read and change it all;", r.loc.x, y, 12.0, c::t_dim(), Face::Ui, Align::Left);
+                    f.label("nothing is sent until you press Create there. It is public, and needs a free GitHub account.", r.loc.x, y + 20, 12.0, c::t_dim(), Face::Ui, Align::Left);
                 }
                 Control::Look | Control::Update => {
                     let on = *k == Control::Update;
                     let s = if on { "Update now" } else if cx.updates.looking { "Looking\u{2026}" } else { "Look now" };
-                    f.label(s, r.loc.x + r.size.w / 2, r.loc.y + r.size.h / 2, 13.0, c::T_TEXT, Face::Ui, Align::Center);
-                    f.push(Draw::Round(*r, 8, if on { c::sel_bg() } else { c::GLASS2 }));
+                    f.label(s, r.loc.x + r.size.w / 2, r.loc.y + r.size.h / 2, 13.0, c::t_text(), Face::Ui, Align::Center);
+                    f.push(Draw::Round(*r, 8, if on { c::sel_bg() } else { c::glass2() }));
                     ring(f, *r, 8, on, focus);
                 }
                 Control::Ignition | Control::Music | Control::Dashboard | Control::Dress | Control::Daily | Control::DashClear => {
@@ -491,26 +524,26 @@ impl Settings {
                         Control::Dashboard => (cx.dashboard, "DASHBOARD STAYS ON THE WALLPAPER, ANY WALLPAPER (SUPER + I; OFF: AT THE START, AND WITH SUPER + H)"),
                         _ => (cx.music, "MUSIC LIGHTS UP THE LIVING ROAD"),
                     };
-                    f.label(what, r.loc.x, r.loc.y - 16, 9.0, c::T_DIM, Face::Brand, Align::Left);
+                    f.label(what, r.loc.x, r.loc.y - 16, 9.0, c::t_dim(), Face::Brand, Align::Left);
                     let s = if on { "On" } else { "Off" };
-                    f.label(s, r.loc.x + r.size.w / 2, r.loc.y + r.size.h / 2, 13.0, if on { c::T_TEXT } else { c::T_DIM }, Face::Ui, Align::Center);
-                    f.push(Draw::Round(*r, 8, if on { c::sel_bg() } else { c::GLASS2 }));
+                    f.label(s, r.loc.x + r.size.w / 2, r.loc.y + r.size.h / 2, 13.0, if on { c::t_text() } else { c::t_dim() }, Face::Ui, Align::Center);
+                    f.push(Draw::Round(*r, 8, if on { c::sel_bg() } else { c::glass2() }));
                     ring(f, *r, 8, on, focus);
                 }
                 Control::Radio(radio) => {
                     let st = self.net.clone().unwrap_or_default();
                     let on = if *radio == crate::radio::Radio::Wifi { st.wifi_on } else { st.bt_on };
                     let s = if on { "On" } else { "Off" };
-                    f.label(s, r.loc.x + r.size.w / 2, r.loc.y + r.size.h / 2, 13.0, if on { c::T_TEXT } else { c::T_DIM }, Face::Ui, Align::Center);
-                    f.push(Draw::Round(*r, 8, if on { c::sel_bg() } else { c::GLASS2 }));
+                    f.label(s, r.loc.x + r.size.w / 2, r.loc.y + r.size.h / 2, 13.0, if on { c::t_text() } else { c::t_dim() }, Face::Ui, Align::Center);
+                    f.push(Draw::Round(*r, 8, if on { c::sel_bg() } else { c::glass2() }));
                     ring(f, *r, 8, on, focus);
                 }
                 Control::RadioList(radio) => {
                     let s = if *radio == crate::radio::Radio::Wifi { "Choose a network" } else { "Devices" };
-                    f.label(s, r.loc.x + r.size.w / 2, r.loc.y + r.size.h / 2, 13.0, c::T_TEXT, Face::Ui, Align::Center);
-                    f.push(Draw::Round(*r, 8, c::GLASS2));
+                    f.label(s, r.loc.x + r.size.w / 2, r.loc.y + r.size.h / 2, 13.0, c::t_text(), Face::Ui, Align::Center);
+                    f.push(Draw::Round(*r, 8, c::glass2()));
                     ring(f, *r, 8, false, focus);
-                    f.push(Draw::Round(c::inflate(*r, 1), 9, c::LINE));
+                    f.push(Draw::Round(c::inflate(*r, 1), 9, c::rule()));
                 }
                 Control::Brain(id) => {
                     let on = cx.brain == *id;
@@ -520,19 +553,19 @@ impl Settings {
                         None => ("No AI", "AXEL stays off, and Glyde won't ask again.", true),
                     };
                     let yc = r.loc.y + r.size.h / 2;
-                    f.label(name, r.loc.x + 20, yc - 11, 15.0, if on { c::T_TEXT } else { c::T_DIM }, Face::Ui, Align::Left);
-                    f.label(about, r.loc.x + 20, yc + 13, 12.0, c::T_FAINT, Face::Ui, Align::Left);
+                    f.label(name, r.loc.x + 20, yc - 11, 15.0, if on { c::t_text() } else { c::t_dim() }, Face::Ui, Align::Left);
+                    f.label(about, r.loc.x + 20, yc + 13, 12.0, c::t_faint(), Face::Ui, Align::Left);
                     let (state, col) = match () {
                         _ if on => ("In use", c::t_red()),
-                        _ if *id == "off" => ("", c::T_DIM),
-                        _ if *id == "voice" && ready => ("Ready: click to set up again", c::T_DIM),
-                        _ if *id == "voice" => ("Set up", c::T_TEXT),
-                        _ if ready => ("Ready: click to use", c::T_DIM),
-                        _ if *id == "local" => ("Set up", c::T_TEXT),
-                        _ => ("Set up and log in", c::T_TEXT),
+                        _ if *id == "off" => ("", c::t_dim()),
+                        _ if *id == "voice" && ready => ("Ready: click to set up again", c::t_dim()),
+                        _ if *id == "voice" => ("Set up", c::t_text()),
+                        _ if ready => ("Ready: click to use", c::t_dim()),
+                        _ if *id == "local" => ("Set up", c::t_text()),
+                        _ => ("Set up and log in", c::t_text()),
                     };
                     f.label(state, r.loc.x + r.size.w - 20, yc, 12.0, col, Face::Ui, Align::Right);
-                    f.push(Draw::Round(*r, 10, if on { c::sel_bg() } else { c::GLASS2 }));
+                    f.push(Draw::Round(*r, 10, if on { c::sel_bg() } else { c::glass2() }));
                     ring(f, *r, 10, on, focus);
                 }
                 Control::Mod(m) => {
@@ -542,8 +575,8 @@ impl Settings {
                         "alt" => "Alt",
                         _ => "Super",
                     };
-                    f.label(s, r.loc.x + r.size.w / 2, r.loc.y + r.size.h / 2, 13.0, if on { c::T_TEXT } else { c::T_DIM }, Face::Ui, Align::Center);
-                    f.push(Draw::Round(*r, 8, if on { c::sel_bg() } else { c::GLASS2 }));
+                    f.label(s, r.loc.x + r.size.w / 2, r.loc.y + r.size.h / 2, 13.0, if on { c::t_text() } else { c::t_dim() }, Face::Ui, Align::Center);
+                    f.push(Draw::Round(*r, 8, if on { c::sel_bg() } else { c::glass2() }));
                     ring(f, *r, 8, on, focus);
                 }
             }
@@ -558,22 +591,22 @@ impl Settings {
                 let knob = (h * fit / (fit + max)).max(24);
                 let y = y0 + (h - knob) * self.scroll / max;
                 f.push(Draw::Round(Rect::new((page.loc.x + page.size.w - 22, y).into(), (4, knob).into()), 2, c::red()));
-                f.push(Draw::Round(Rect::new((page.loc.x + page.size.w - 22, y0).into(), (4, h).into()), 2, c::LINE));
+                f.push(Draw::Round(Rect::new((page.loc.x + page.size.w - 22, y0).into(), (4, h).into()), 2, c::rule()));
             }
             LOOK => {
-                f.label("WEATHER ON THE LIVING ROAD", ct.loc.x, y0 + 514, 9.0, c::T_DIM, Face::Brand, Align::Left);
+                f.label("WEATHER ON THE LIVING ROAD", ct.loc.x, y0 + 514, 9.0, c::t_dim(), Face::Brand, Align::Left);
                 let s = match cx.weather {
                     "" => "Off. Type \u{201c}weather\u{201d} and your town in the drive line to switch it on.".to_string(),
                     w => format!("{w} (from open-meteo.com). Type \u{201c}weather off\u{201d} in the drive line to switch it off."),
                 };
-                f.label(s, ct.loc.x, y0 + 538, 13.0, c::T_TEXT, Face::Ui, Align::Left);
+                f.label(s, ct.loc.x, y0 + 538, 13.0, c::t_text(), Face::Ui, Align::Left);
             }
             SOUND if cx.vol.is_none() => {
-                f.label("No sound device found.", ct.loc.x, y0 + 170, 13.0, c::T_DIM, Face::Ui, Align::Left);
+                f.label("No sound device found.", ct.loc.x, y0 + 170, 13.0, c::t_dim(), Face::Ui, Align::Left);
             }
             NETWORK => {
                 match &self.net {
-                    None => f.label("Looking\u{2026}", ct.loc.x, y0 + 8, 13.0, c::T_DIM, Face::Ui, Align::Left),
+                    None => f.label("Looking\u{2026}", ct.loc.x, y0 + 8, 13.0, c::t_dim(), Face::Ui, Align::Left),
                     Some(st) => {
                         let wifi = match () {
                             _ if !st.wifi_there => "No Wi-Fi in this computer.".to_string(),
@@ -583,46 +616,46 @@ impl Settings {
                                 None => "On, not connected.".to_string(),
                             },
                         };
-                        f.label("WI-FI", ct.loc.x, y0 + 8, 9.0, c::T_FAINT, Face::Brand, Align::Left);
+                        f.label("WI-FI", ct.loc.x, y0 + 8, 9.0, c::t_faint(), Face::Brand, Align::Left);
                         let at = if st.wifi_there { y0 + 90 } else { y0 + 30 };
-                        f.label(wifi, ct.loc.x, at, 13.0, c::T_TEXT, Face::Ui, Align::Left);
+                        f.label(wifi, ct.loc.x, at, 13.0, c::t_text(), Face::Ui, Align::Left);
                         let bt = match () {
                             _ if !st.bt_there => "No Bluetooth in this computer.".to_string(),
                             _ if !st.bt_on => "Off.".to_string(),
                             _ if st.bt_connected.is_empty() => "On, nothing connected.".to_string(),
                             _ => format!("Connected: {}.", st.bt_connected.join(", ")),
                         };
-                        f.label("BLUETOOTH", ct.loc.x, y0 + 148, 9.0, c::T_FAINT, Face::Brand, Align::Left);
+                        f.label("BLUETOOTH", ct.loc.x, y0 + 148, 9.0, c::t_faint(), Face::Brand, Align::Left);
                         let at = if st.bt_there { y0 + 230 } else { y0 + 170 };
                         let bt = c::fit(text, &bt, 13.0, Face::Ui, ct.size.w);
-                        f.label(bt, ct.loc.x, at, 13.0, c::T_TEXT, Face::Ui, Align::Left);
-                        f.label("CABLE", ct.loc.x, y0 + 290, 9.0, c::T_FAINT, Face::Brand, Align::Left);
+                        f.label(bt, ct.loc.x, at, 13.0, c::t_text(), Face::Ui, Align::Left);
+                        f.label("CABLE", ct.loc.x, y0 + 290, 9.0, c::t_faint(), Face::Brand, Align::Left);
                         let wired = match &st.wired {
                             Some(n) => format!("Connected ({n})."),
                             None => "No cable connected.".to_string(),
                         };
-                        f.label(wired, ct.loc.x, y0 + 314, 13.0, c::T_TEXT, Face::Ui, Align::Left);
-                        f.label("ADDRESS ON THE NETWORK", ct.loc.x, y0 + 370, 9.0, c::T_FAINT, Face::Brand, Align::Left);
+                        f.label(wired, ct.loc.x, y0 + 314, 13.0, c::t_text(), Face::Ui, Align::Left);
+                        f.label("ADDRESS ON THE NETWORK", ct.loc.x, y0 + 370, 9.0, c::t_faint(), Face::Brand, Align::Left);
                         let ip = st.ip.clone().unwrap_or_else(|| "None: not connected.".into());
-                        f.label(ip, ct.loc.x, y0 + 394, 13.0, c::T_TEXT, Face::Ui, Align::Left);
+                        f.label(ip, ct.loc.x, y0 + 394, 13.0, c::t_text(), Face::Ui, Align::Left);
                     }
                 }
             }
             DISPLAY => {
                 if self.brightness.is_none() {
-                    f.label("This screen's brightness can't be changed from here.", ct.loc.x, y0 + 30, 13.0, c::T_DIM, Face::Ui, Align::Left);
+                    f.label("This screen's brightness can't be changed from here.", ct.loc.x, y0 + 30, 13.0, c::t_dim(), Face::Ui, Align::Left);
                 }
-                f.label("LOCK THE SCREEN AFTER", ct.loc.x, y0 + 114, 9.0, c::T_FAINT, Face::Brand, Align::Left);
-                f.label("WITH ANOTHER SCREEN PLUGGED IN", ct.loc.x, y0 + 234, 9.0, c::T_FAINT, Face::Brand, Align::Left);
-                f.label("SIZE OF EVERYTHING: TEXT, BAR AND APPS", ct.loc.x, y0 + 334, 9.0, c::T_FAINT, Face::Brand, Align::Left);
+                f.label("LOCK THE SCREEN AFTER", ct.loc.x, y0 + 114, 9.0, c::t_faint(), Face::Brand, Align::Left);
+                f.label("WITH ANOTHER SCREEN PLUGGED IN", ct.loc.x, y0 + 234, 9.0, c::t_faint(), Face::Brand, Align::Left);
+                f.label("SIZE OF EVERYTHING: TEXT, BAR AND APPS", ct.loc.x, y0 + 334, 9.0, c::t_faint(), Face::Brand, Align::Left);
                 let auto = crate::scale::label(&cx.auto_scale.to_string());
-                f.label(format!("Automatic is {auto} on this screen. Larger suits sharp, dense screens."), ct.loc.x, y0 + 410, 12.0, c::T_DIM, Face::Ui, Align::Left);
+                f.label(format!("Automatic is {auto} on this screen. Larger suits sharp, dense screens."), ct.loc.x, y0 + 410, 12.0, c::t_dim(), Face::Ui, Align::Left);
                 let key = if cx.mod_super { "Super + L" } else { "Alt + L" };
-                f.label(format!("{key} locks it now. Not while a video plays."), ct.loc.x, y0 + 190, 12.0, c::T_DIM, Face::Ui, Align::Left);
+                f.label(format!("{key} locks it now. Not while a video plays."), ct.loc.x, y0 + 190, 12.0, c::t_dim(), Face::Ui, Align::Left);
             }
             KEYS => {
-                f.label("SHORTCUT KEY", ct.loc.x, y0 + 14, 9.0, c::T_FAINT, Face::Brand, Align::Left);
-                f.label("Automatic: Super on its own screen, Alt inside another desktop.", ct.loc.x, y0 + 86, 12.0, c::T_DIM, Face::Ui, Align::Left);
+                f.label("SHORTCUT KEY", ct.loc.x, y0 + 14, 9.0, c::t_faint(), Face::Brand, Align::Left);
+                f.label("Automatic: Super on its own screen, Alt inside another desktop.", ct.loc.x, y0 + 86, 12.0, c::t_dim(), Face::Ui, Align::Left);
                 let key = if cx.mod_super { "Super" } else { "Alt" };
                 let mut rows: Vec<(String, String)> = cx
                     .binds
@@ -645,9 +678,9 @@ impl Settings {
                     let w = text.width(&chip, 12.0, Face::Ui) + 20;
                     let ch = (step - 4).min(24);
                     let r = Rect::new((ct.loc.x, y - ch / 2).into(), (w, ch).into());
-                    f.label(chip, r.loc.x + 10, y, 12.0, c::T_TEXT, Face::Ui, Align::Left);
-                    f.push(Draw::Round(r, 6, c::GLASS2));
-                    f.label(what.as_str(), ct.loc.x + 170, y, 13.0, c::T_DIM, Face::Ui, Align::Left);
+                    f.label(chip, r.loc.x + 10, y, 12.0, c::t_text(), Face::Ui, Align::Left);
+                    f.push(Draw::Round(r, 6, c::glass2()));
+                    f.label(what.as_str(), ct.loc.x + 170, y, 13.0, c::t_dim(), Face::Ui, Align::Left);
                 }
             }
             UPDATE => {
@@ -660,7 +693,7 @@ impl Settings {
                     (_, Some(l)) if l.len() == 1 => "1 update is waiting.".into(),
                     (_, Some(l)) => format!("{} updates are waiting.", l.len()),
                 };
-                f.label(head, ct.loc.x, y0 + 8, 18.0, c::T_TEXT, Face::Ui, Align::Left);
+                f.label(head, ct.loc.x, y0 + 8, 18.0, c::t_text(), Face::Ui, Align::Left);
                 let deep = u.list.iter().flatten().any(|i| crate::update::deep(&i.name));
                 let note = match () {
                     _ if u.restart => "The kernel was updated: restart to finish.",
@@ -668,7 +701,7 @@ impl Settings {
                     _ if deep => "The system's core is among them: restart afterwards.",
                     _ => "",
                 };
-                f.label(note, ct.loc.x, y0 + 36, 12.0, c::T_AMBER, Face::Ui, Align::Left);
+                f.label(note, ct.loc.x, y0 + 36, 12.0, c::t_amber(), Face::Ui, Align::Left);
                 let top = y0 + 206;
                 let rows = ((page.loc.y + page.size.h - 24 - top) / 24).max(1);
                 let cols = (ct.size.w / 380).max(1);
@@ -678,13 +711,13 @@ impl Settings {
                 for (i, item) in list.iter().take(shown).enumerate() {
                     let (x, y) = (ct.loc.x + i as i32 / rows * 380, top + i as i32 % rows * 24);
                     let name = c::fit(text, &item.name, 13.0, Face::Ui, 180);
-                    f.label(name, x, y, 13.0, c::T_TEXT, Face::Ui, Align::Left);
+                    f.label(name, x, y, 13.0, c::t_text(), Face::Ui, Align::Left);
                     let to = c::fit(text, &format!("{} > {}", item.from, item.to), 11.0, Face::Ui, 176);
-                    f.label(to, x + 190, y, 11.0, c::T_FAINT, Face::Ui, Align::Left);
+                    f.label(to, x + 190, y, 11.0, c::t_faint(), Face::Ui, Align::Left);
                 }
                 if shown < list.len() {
                     let (x, y) = (ct.loc.x + shown as i32 / rows * 380, top + shown as i32 % rows * 24);
-                    f.label(format!("and {} more", list.len() - shown), x, y, 13.0, c::T_DIM, Face::Ui, Align::Left);
+                    f.label(format!("and {} more", list.len() - shown), x, y, 13.0, c::t_dim(), Face::Ui, Align::Left);
                 }
             }
             _ if self.section == SECTIONS.len() - 1 => {
@@ -692,13 +725,13 @@ impl Settings {
                 let lines = [
                     ("VERSION", format!("Glyde Desktop {}", env!("CARGO_PKG_VERSION"))),
                     ("MEMORY", format!("{mem} of its own (graphics drivers are shared with other apps)")),
-                    ("SCREEN", format!("{} \u{00d7} {}", page.size.w + 16, page.size.h + 16 + 52)),
+                    ("SCREEN", format!("{} \u{00d7} {}", page.size.w + 16, page.size.h + 16 + crate::era::dash_h())),
                     ("SETTINGS FILE", "~/.config/glyde/glyde.conf".to_string()),
                 ];
                 for (i, (k, v)) in lines.iter().enumerate() {
                     let y = y0 + 20 + i as i32 * 54;
-                    f.label(*k, ct.loc.x, y, 9.0, c::T_FAINT, Face::Brand, Align::Left);
-                    f.label(v.clone(), ct.loc.x, y + 20, 14.0, c::T_TEXT, Face::Ui, Align::Left);
+                    f.label(*k, ct.loc.x, y, 9.0, c::t_faint(), Face::Brand, Align::Left);
+                    f.label(v.clone(), ct.loc.x, y + 20, 14.0, c::t_text(), Face::Ui, Align::Left);
                 }
             }
             _ => {}
@@ -707,9 +740,9 @@ impl Settings {
         // close chip, top right
         if let Some((_, r)) = controls.iter().find(|(k, _)| *k == Control::Close) {
             let focus = focused == Some(Control::Close);
-            f.label("ESC", r.loc.x + r.size.w / 2, r.loc.y + r.size.h / 2, 9.0, if focus { c::T_TEXT } else { c::T_DIM }, Face::Brand, Align::Center);
-            f.push(Draw::Round(*r, 6, c::GLASS2));
-            f.push(Draw::Round(c::inflate(*r, 1), 7, if focus { c::red() } else { c::LINE }));
+            f.label("ESC", r.loc.x + r.size.w / 2, r.loc.y + r.size.h / 2, 9.0, if focus { c::t_text() } else { c::t_dim() }, Face::Brand, Align::Center);
+            f.push(Draw::Round(*r, 6, c::glass2()));
+            f.push(Draw::Round(c::inflate(*r, 1), 7, if focus { c::red() } else { c::rule() }));
         }
 
         // the section list
@@ -718,17 +751,21 @@ impl Settings {
             let on = *i == self.section;
             let focus = Some(k) == focused.as_ref();
             let yc = r.loc.y + r.size.h / 2;
-            f.label(SECTIONS[*i], r.loc.x + 22, yc, 14.0, if on { c::T_TEXT } else { c::T_DIM }, Face::Ui, Align::Left);
+            f.label(SECTIONS[*i], r.loc.x + 22, yc, 14.0, if on { c::t_text() } else { c::t_dim() }, Face::Ui, Align::Left);
             if on {
                 f.push(Draw::Round(Rect::new((r.loc.x + 6, yc - 8).into(), (3, 16).into()), 1, c::red()));
                 f.push(Draw::Round(*r, 8, c::sel_bg()));
             } else if focus {
-                f.push(Draw::Round(*r, 8, c::GLASS2));
+                f.push(Draw::Round(*r, 8, c::glass2()));
             }
         }
-        f.label("SETTINGS", page.loc.x + 36, page.loc.y + 44, 10.0, c::T_FAINT, Face::Brand, Align::Left);
-        f.push(Draw::Solid(Rect::new((page.loc.x + NAV_W, page.loc.y + 20).into(), (1, page.size.h - 40).into()), c::LINE));
-        f.push(Draw::Round(page, c::RADIUS, c::GLASS));
+        f.label("SETTINGS", page.loc.x + if crate::era::now() == 1 { 64 } else { 36 }, page.loc.y + 44, 10.0, c::t_faint(), Face::Brand, Align::Left);
+        f.push(Draw::Solid(Rect::new((page.loc.x + NAV_W, page.loc.y + 20).into(), (1, page.size.h - 40).into()), c::rule()));
+        if crate::era::on() {
+            f.push(Draw::Plate(crate::era::art("panel"), page, 84));
+        } else {
+            f.push(Draw::Round(page, c::RADIUS, c::glass()));
+        }
     }
 }
 
@@ -738,7 +775,7 @@ impl Desk {
         self.switcher = None;
         let mut s = Settings::open(section);
         // where the one in use is
-        let at = s.walls().position(|w| w == self.config.wallpaper);
+        let at = s.walls().position(|w| w == self.config.wall());
         s.reveal(self.layout.windshield, at.unwrap_or(0) as i32);
         self.settings = Some(s);
         if section == NETWORK {
@@ -777,7 +814,7 @@ impl Desk {
     pub fn settings_ctx(&self) -> Option<Ctx<'_>> {
         Some(Ctx {
             page: self.layout.windshield,
-            wall: &self.config.wallpaper,
+            wall: self.config.wall(),
             accent: &self.config.accent,
             mod_key: &self.config.mod_key,
             vol: self.chrome.vol,
@@ -854,7 +891,10 @@ impl Desk {
                 self.section_entered(i);
             }
             Control::Close => self.close_settings(),
+            Control::Theme(name) => self.set_theme(name),
             Control::Wall(w) => {
+                // (the Living Road is the theme's own road)
+                self.config.theme_road = w == Wall::Live("drive".into());
                 self.config.wallpaper = w;
                 self.config.save();
                 self.load_wallpaper();

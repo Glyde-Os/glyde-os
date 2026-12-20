@@ -103,6 +103,9 @@ impl Desk {
                 self.config.resume = arg == "on";
                 self.config.save();
             }
+            "theme" if arg.is_empty() => return self.config.theme.clone(),
+            "theme" if crate::era::known(arg) => self.set_theme(arg),
+            "theme" => return "error: today, 1900, 1910 or 1920".into(),
             "wallpaper" if arg == "next" || arg == "prev" => self.next_wallpaper(if arg == "next" { 1 } else { -1 }),
             "wallpaper" if !arg.is_empty() => {
                 let p = std::path::PathBuf::from(arg);
@@ -114,6 +117,7 @@ impl Desk {
                     return "error: no such picture or live wallpaper".into();
                 };
                 self.config.wallpaper = w;
+                self.config.theme_road = false;
                 self.config.save();
                 self.load_wallpaper();
                 self.needs_redraw = true;

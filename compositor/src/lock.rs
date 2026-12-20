@@ -64,7 +64,9 @@ fn lock_command(configured: &str) -> Option<String> {
         // Glyde's own look: the user's copy, the installed one, or the one next to the source
         let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_default();
         let conf = [
+            // (a period theme has its own; the user's own file goes before both)
             home.join(".config/glyde/hyprlock.conf"),
+            theme_lock().unwrap_or_default(),
             "/usr/local/share/glyde/hyprlock.conf".into(),
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../session/glyde-hyprlock.conf"),
         ]
@@ -76,6 +78,84 @@ fn lock_command(configured: &str) -> Option<String> {
         });
     }
     has("swaylock").then(|| "swaylock -f -c 0a0a0c".to_string())
+}
+
+/// The lock of the period theme worn: its picture, its letters, its colours.
+fn theme_lock() -> Option<std::path::PathBuf> {
+    if !crate::era::on() {
+        return None;
+    }
+    let dir = crate::config::folder().join("glyde/theme");
+    std::fs::create_dir_all(&dir).ok()?;
+    let name = crate::era::ERAS[crate::era::now()].0;
+    let back = dir.join(format!("lock-{name}.png"));
+    std::fs::write(&back, crate::era_art::ART.iter().find(|a| a.0 == crate::era::art("lock"))?.2).ok()?;
+    let l = crate::era::look();
+    // the letters lie on the theme's panel, drawn into the picture
+    let text = format!(
+        r###"# written by Glyde for its theme {name}: yours would be ~/.config/glyde/hyprlock.conf
+general {{
+    hide_cursor = false
+    ignore_empty_input = true
+}}
+animations {{
+    enabled = true
+    bezier = out, 0.2, 0.9, 0.3, 1
+    animation = fadeIn, 1, 3, out
+    animation = fadeOut, 1, 3, out
+}}
+background {{
+    monitor =
+    path = {back}
+    color = rgb({bg:06x})
+}}
+label {{
+    monitor =
+    text = $TIME
+    color = rgb({accent:06x})
+    font_size = 72
+    font_family = {brand}
+    position = 0, 84
+    halign = center
+    valign = center
+}}
+label {{
+    monitor =
+    text = cmd[update:60000] date +"%A %-d %B"
+    color = rgb({dim:06x})
+    font_size = 18
+    font_family = {ui}
+    position = 0, 14
+    halign = center
+    valign = center
+}}
+input-field {{
+    monitor =
+    size = 320, 48
+    outline_thickness = 2
+    rounding = {round}
+    inner_color = rgb({paper:06x})
+    outer_color = rgb({accent:06x})
+    check_color = rgb({amber:06x})
+    fail_color = rgb(b8321f)
+    font_color = rgb({ink:06x})
+    font_family = {ui}
+    fade_on_empty = false
+    placeholder_text = <span foreground="##{faint:06x}">password</span>
+    fail_text = $FAIL
+    dots_size = 0.22
+    dots_spacing = 0.4
+    position = 0, -62
+    halign = center
+    valign = center
+}}
+"###,
+        back = back.display(), bg = l.bg, accent = l.accent.unwrap_or(l.text), dim = l.dim, paper = l.glass2, amber = l.amber, ink = l.text, faint = l.faint,
+        ui = l.ui, brand = l.brand, round = [0, 24, 6, 0][crate::era::now()]
+    );
+    let conf = dir.join("hyprlock.conf");
+    std::fs::write(&conf, text).ok()?;
+    Some(conf)
 }
 
 pub fn init(handle: &smithay::reexports::calloop::LoopHandle<'static, Desk>) {

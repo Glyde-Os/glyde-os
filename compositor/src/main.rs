@@ -52,6 +52,8 @@ mod voice;
 mod wallpaper;
 mod weather;
 mod docks;
+mod era;
+mod era_art;
 mod seam;
 mod report;
 mod winit;
@@ -143,7 +145,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     } else {
         udev::init_udev(&mut event_loop, &mut state)?;
     }
-    let dressed = nested().is_none().then(config::folder).filter(|_| state.config.dress && !greeting);
+    let dressed = dress::may().then(config::folder).filter(|_| state.config.dress && !greeting);
     if let Some(base) = &dressed {
         dress::put_on(base);
         dress::use_icons(base, &state::data_home());

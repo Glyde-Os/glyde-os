@@ -51,7 +51,7 @@ fn solid(pool: &mut Vec<SolidColorBuffer>, used: &mut usize, rect: Rect, color: 
         return;
     }
     if pool.len() <= *used {
-        pool.push(SolidColorBuffer::new((1, 1), cockpit::BG));
+        pool.push(SolidColorBuffer::new((1, 1), cockpit::bg()));
     }
     let buf = &mut pool[*used];
     *used += 1;
@@ -125,6 +125,7 @@ impl Desk {
         }
         self.upload_wallpaper();
         self.upload_icons();
+        self.art.frame();
         // the dashboard's shaders: over a picture too (once; nothing when the GPU can't)
         self.compile_road();
         // apps still gliding in: drawn again until they sit
@@ -148,6 +149,7 @@ impl Desk {
             .as_ref()
             .filter(|m| std::time::Instant::now() < m.until)
             .map(|m| m.text.as_str());
+        let wall = self.config.wall();
         let view = cockpit::View {
             layout: &self.layout,
             names: &names,
@@ -181,7 +183,7 @@ impl Desk {
             hover_claude: self.hover_claude,
             hover_power: self.hover_power,
             home: self.home,
-            dash_clear: self.config.dash_clear,
+            dash_clear: self.config.dash_clear && !crate::era::on(),
             cabin: self.drive.cabin.is_some(),
             weather: self.weather.reading(&self.config.weather),
             cabin_stays: self.config.dashboard,
@@ -216,7 +218,7 @@ impl Desk {
                 date: crate::gauges::date(),
             }),
             calendar: self.calendar.as_ref().map(|c| (c, &self.agenda, !self.config.calendar.trim().is_empty())),
-            wall: match (&self.config.wallpaper, &self.wallpaper.texture) {
+            wall: match (&wall, &self.wallpaper.texture) {
                 (crate::config::Wall::Image(_), Some(_)) => cockpit::WallView::Picture,
                 (crate::config::Wall::Live(n), _) => cockpit::WallView::Live(n.as_str()),
                 _ => cockpit::WallView::Live("calm"),
@@ -226,7 +228,7 @@ impl Desk {
         let (lights, held) = (view.look.lights, (view.look.override_by, view.look.needle));
         let dash_lit = view.look.dash;
         // the road moves on (no faster than it should: in between it costs nothing)
-        let road_step = list.iter().any(|(d, _)| matches!(d, Draw::Road(..) | Draw::Cabin(..))) && self.road_step(lights, held);
+        let road_step = list.iter().any(|(d, _)| matches!(d, Draw::Road(..) | Draw::Cabin(..) | Draw::Era(..))) && self.road_step(lights, held);
         // the focused seat first, so its popups lie over the other seat
         let focused = self.focused();
         let seated: Vec<usize> = std::iter::once(focused)
@@ -384,6 +386,14 @@ impl Desk {
                     let e = picture(buf, r, a);
                     out.push(CockpitElement::Wall(e));
                 }
+                Draw::Era(r) => self.art.scene(renderer, px.rect(r), &self.drive.scene, &mut out),
+                Draw::Art(name, r) => self.art.whole(renderer, &name, px.rect(r), a, &mut out),
+                Draw::Level(name, r, full) => self.art.level(renderer, &name, px.rect(r), full, a, &mut out),
+                Draw::Plate(name, r, edge) => self.art.frame9(renderer, &name, px.rect(r), edge, px.0, a, &mut out),
+                Draw::Hand(hand, (x, y), len, deg, rgb) => {
+                    let p = |v: f32| px.f(v as f64) as f32;
+                    self.art.hand(renderer, hand, (p(x), p(y)), p(len), deg, rgb, a, &mut out);
+                }
                 Draw::Pic(path, r) => {
                     let Some(buf) = self.settings.as_ref().and_then(|s| s.thumbs.get(&path)) else { continue };
                     let r = px.rect(r);
@@ -473,7 +483,7 @@ impl Desk {
         }
         let mut out = Vec::new();
         let key = if self.mod_super { "SUPER + L" } else { "ALT + L" };
-        for (i, (s, px, rgb)) in [("LOCKED", 14.0, cockpit::t_red()), (key, 11.0, cockpit::T_DIM)].into_iter().enumerate() {
+        for (i, (s, px, rgb)) in [("LOCKED", 14.0, cockpit::t_red()), (key, 11.0, cockpit::t_dim())].into_iter().enumerate() {
             let w = self.text.width(s, px, crate::text::Face::Brand);
             if let Some((buf, _)) = self.text.get(s, scale.f(px as f64) as f32, rgb, crate::text::Face::Brand) {
                 let (x, y) = (size.w / 2 - w / 2, size.h / 2 - 20 + i as i32 * 30);
@@ -597,7 +607,7 @@ impl Desk {
                             return;
                         }
                     };
-                    match damage_tracker.render_output(renderer, &mut framebuffer, age, &elements, cockpit::BG) {
+                    match damage_tracker.render_output(renderer, &mut framebuffer, age, &elements, cockpit::bg()) {
                         Ok(result) => result.damage.cloned(),
                         Err(e) => {
                             tracing::warn!("render failed: {e:?}");

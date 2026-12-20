@@ -63,6 +63,11 @@ def write_scheme(accent):
   <style name="def:error" underline="error" underline-color="accent"/>
 </style-scheme>
 """
+    if ui.THEME and ui.THEME["light"]:
+        # the bright ones can't be read on paper: inks instead
+        for bright, ink in (("#ffb02e", "#8a4a0a"), ("#9fd4ff", "#1d4a78"), ("#a6d189", "#3f6420"), ("#c7a6ff", "#5b3a86"), ("#4a3a1a", "#f0d28a"), ("#3a2a26", "#f0cf94")):
+            xml = xml.replace(bright, ink)
+    xml = ui.themed(xml)
     with open(os.path.join(scheme_dir(), "glyde.xml"), "w") as f:
         f.write(xml)
     sm = GtkSource.StyleSchemeManager.get_default()
