@@ -3,6 +3,9 @@
 Installed Glyde gets these through **Settings → Update**; log out and back in afterwards.
 Found a problem? Tell us in [Issues](../../issues).
 
+## 0.1.16 (20 December 2026)
+- **Settings → Update works again.** In 0.1.14 and 0.1.15 the update window closed at once and nothing was installed (unless yay or paru was there). If you have one of those, update once by hand: open a terminal (Super+Enter) and type `sudo pacman -Syu`. After that the button works.
+
 ## 0.1.15 (20 December 2026)
 From a comment on Reddit, about the slow start in our video:
 - Glyde Files, Notes, Music, Pictures and the Store open faster: on our laptop in about 0.3 seconds, instead of 1.1 to 1.4. Glyde keeps one app process ready and waiting; it uses about 40 MB of memory, and PCs with less than about 3.5 GB don't do it.

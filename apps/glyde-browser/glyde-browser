@@ -54,7 +54,7 @@ from gi.repository import Adw, Gdk, GdkPixbuf, Gio, GLib, Graphene, Gtk, JavaScr
 
 APP_ID = "os.glyde.Browser"
 # Glyde's version: tools/install.sh writes it in from compositor/Cargo.toml
-VERSION = "0.1.15"
+VERSION = "0.1.16"
 START = "glyde://start"
 ENGINES = [("duckduckgo", "DuckDuckGo", "https://duckduckgo.com/?q={}"),
            ("brave", "Brave Search", "https://search.brave.com/search?q={}"),

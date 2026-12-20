@@ -192,14 +192,11 @@ impl Desk {
     pub fn update_now(&mut self) {
         let how = match helper() {
             Some(h) => format!("{h} -Syu"),
-            None => "sudo -p 'Your password, to install them (it does not show while you type): ' pacman -Syu".into(),
+            None => PACMAN.into(),
         };
         let dir = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(|| "/tmp".into());
         let script = dir.join("glyde-update.sh");
-        let text = format!(
-            "#!/bin/sh\nprintf '\\033]0;Update\\007'\n{REPO_ON}echo 'Updating the system: {how}'\necho\n{how}\ncode=$?\nglyde msg updated >/dev/null 2>&1\necho\n\
-             [ $code = 0 ] && echo 'Done. Press Enter to close.' || echo 'It did not finish: see above. Press Enter to close.'\nread -r _\n"
-        );
+        let text = script_text(&how);
         if let Err(e) = std::fs::write(&script, text) {
             tracing::warn!("update: {e}");
             return self.say("The update could not be started");
@@ -210,9 +207,29 @@ impl Desk {
     }
 }
 
+/// What the update's terminal runs. (`how` has quotes of its own: it must not go inside others.)
+fn script_text(how: &str) -> String {
+    format!(
+        "#!/bin/sh\nprintf '\\033]0;Update\\007'\n{REPO_ON}echo 'Updating the system'\necho\n{how}\ncode=$?\nglyde msg updated >/dev/null 2>&1\necho\n\
+         [ $code = 0 ] && echo 'Done. Press Enter to close.' || echo 'It did not finish: see above. Press Enter to close.'\nread -r _\n"
+    )
+}
+
+/// The update without an AUR helper.
+const PACMAN: &str = "sudo -p 'Your password, to install them (it does not show while you type): ' pacman -Syu";
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The shell can read the script, with every way to update.
+    #[test]
+    fn script() {
+        for how in [PACMAN, "paru -Syu"] {
+            let out = Command::new("sh").args(["-n", "-c", &script_text(how)]).output().unwrap();
+            assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        }
+    }
 
     #[test]
     fn lines() {
