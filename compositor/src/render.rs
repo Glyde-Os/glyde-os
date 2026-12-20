@@ -184,7 +184,8 @@ impl Desk {
             hover_power: self.hover_power,
             home: self.home,
             dash_clear: self.config.dash_clear && !crate::era::on(),
-            cabin: self.drive.cabin.is_some(),
+            load: self.drive.load(),
+            cabin: self.drive.cabin.is_some() || crate::era::on(),
             weather: self.weather.reading(&self.config.weather),
             cabin_stays: self.config.dashboard,
             look: {

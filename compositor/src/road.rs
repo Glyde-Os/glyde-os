@@ -488,6 +488,11 @@ impl Drive {
         self.hist_at = Instant::now();
     }
 
+    /// The processor's readings, the newest last.
+    pub fn load(&self) -> [f32; HIST] {
+        self.hist[0]
+    }
+
     /// Somebody sent something: a car comes from behind.
     pub fn overtake(&mut self) {
         // a burst of messages is one car

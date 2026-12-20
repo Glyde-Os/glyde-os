@@ -837,6 +837,8 @@ pub struct View<'a> {
     pub hover_claude: bool,
     pub hover_power: bool,
     pub home: bool,
+    /// the processor's last half minute, the newest last (a period dashboard's recorder)
+    pub load: [f32; 16],
     /// the cabin can be drawn here
     pub cabin: bool,
     /// the weather outside for the dash ("KOTKA 2°C CLOUDY"), when a place is chosen
@@ -1436,11 +1438,17 @@ pub fn paint(chrome: &Chrome, text: &Text, v: &View, t: f32) -> Vec<(Draw, f32)>
     let d_top = l.car_bottom();
     // ---- the car around the driver, when the road is seen
     // (over any wallpaper: the Living Road, a picture or another live one)
-    let road_seen = v.cabin && !era::on() && !(apps_shown && switch_in == 0.0 && settings_in == 0.0);
-    let area = crate::road::cabin_area(l.size, d_top);
+    let road_seen = v.cabin && !(apps_shown && switch_in == 0.0 && settings_in == 0.0);
+    let area = if era::on() { era_cabin_area(l.size, d_top) } else { crate::road::cabin_area(l.size, d_top) };
     // (sunk behind the dash: gone)
     let sunk = (chrome.cabin_sunk(v.cabin_stays) * area.size.h as f32).round() as i32;
-    if road_seen && sunk < area.size.h {
+    if road_seen && sunk < area.size.h && era::on() {
+        f.dy = sunk;
+        f.alpha = v.look.dash;
+        era_cabin(&mut f, area, chrome, v);
+        f.alpha = 1.0;
+        f.settle();
+    } else if road_seen && sunk < area.size.h {
         let hh = l.size.h as f32;
         f.dy = sunk;
         f.alpha = v.look.dash;
@@ -1732,6 +1740,117 @@ fn era_instruments(f: &mut Frame, chrome: &Chrome, v: &View, t: f32) {
             }
         }
     }
+}
+
+/// A period car's dashboard: how large a unit of its drawing is (look/eras/make.py: 1707 by 960).
+fn era_unit(size: Size<i32, Logical>) -> f32 {
+    (size.h as f32 / 960.0).min(size.w as f32 / 1707.0)
+}
+const ERA_CABIN: f32 = 215.0;
+
+/// Where it is: over the road, down to the dash (`bottom`).
+fn era_cabin_area(size: Size<i32, Logical>, bottom: i32) -> Rect {
+    let h = ((ERA_CABIN * era_unit(size)).round() as i32).clamp(1, bottom.max(1));
+    Rect::new((0, bottom - h).into(), (size.w, h).into())
+}
+
+/// The dashboard of a car of the period, the wheel before it and every instrument alive.
+fn era_cabin(f: &mut Frame, area: Rect, chrome: &Chrome, v: &View) {
+    let e = era::now();
+    let lk = look();
+    let u = era_unit(v.layout.size);
+    let mid = v.layout.size.w as f32 / 2.0;
+    let seen = |x: f32| (x + (v.look.needle - x) * v.look.override_by).clamp(0.0, 1.0);
+    // a place in the drawing (x from the middle, y from the board's top) on the screen
+    let px = |n: f32| (n * u).round() as i32;
+    let at = |x: f32, y: f32| ((mid + x * u).round() as i32, area.loc.y + px(y));
+    let rect = |x: f32, y: f32, w: f32, h: f32| Rect::new(at(x, y).into(), (px(w), px(h)).into());
+    let needle = era::rgb(lk.needle);
+    const TOP: f32 = 46.0;
+    // a large round instrument: 156 by 158, its middle at 78, 77
+    let hand = |f: &mut Frame, kind: Hand, x: f32, y: f32, len: f32, deg: f32, c: [f32; 3]| {
+        f.push(Draw::Hand(kind, (mid + x * u, area.loc.y as f32 + y * u), len * u, deg, c));
+    };
+    let pos = [("big_cpu", -250.0), ("big_ram", -84.0), ("big_net", 296.0), ("big_bat", 460.0), ("big_clock", 624.0)];
+    for (name, x) in pos {
+        let r = rect(x - 78.0, TOP, 156.0, 158.0);
+        let dial = |f: &mut Frame, value: f32| {
+            // (a brass cap over the needle's middle)
+            f.push(Draw::Art(era::art("hub"), rect(x - 8.0, TOP + 69.0, 16.0, 16.0)));
+            hand(f, Hand::Needle, x, TOP + 77.0, 49.0, -225.0 + 270.0 * seen(value), needle);
+        };
+        match name {
+            "big_cpu" => dial(f, chrome.cpu),
+            "big_net" => dial(f, chrome.net.unwrap_or(0.0)),
+            "big_ram" if e == 1 => {
+                f.push(Draw::Art(era::art("big_glint"), r));
+                f.push(Draw::Level(era::art("big_oil"), rect(x - 20.0, TOP + 24.0, 40.0, 94.0), seen(chrome.mem).max(0.03)));
+            }
+            "big_ram" => dial(f, chrome.mem),
+            "big_bat" if e == 1 => {
+                // the flame is the charge; it stands on the burner
+                let s = (0.35 + 0.65 * seen(chrome.bat.unwrap_or(0.0))) * 1.55;
+                f.push(Draw::Art(era::art("flame"), rect(x - 26.0 * s, TOP + 110.0 - 45.0 * s, 52.0 * s, 66.0 * s)));
+            }
+            "big_bat" => dial(f, chrome.bat.unwrap_or(0.0)),
+            _ => {
+                let (h, m) = chrome.clock.split_once(':').and_then(|(h, m)| Some((h.parse::<f32>().ok()?, m.parse::<f32>().ok()?))).unwrap_or((0.0, 0.0));
+                // (black and gold: the bar's hands are for its drums)
+                let c = if e == 3 { needle } else { era::rgb(lk.hands) };
+                hand(f, Hand::Minute, x, TOP + 77.0, 50.0, m * 6.0 - 90.0, c);
+                hand(f, Hand::Hour, x, TOP + 77.0, 33.0, (h % 12.0 + m / 60.0) * 30.0 - 90.0, c);
+            }
+        }
+        f.push(Draw::Art(era::art(name), r));
+    }
+    // the sound: a horn, the throttle's lever, a knob
+    let (vol, mute) = chrome.vol.unwrap_or((0.0, true));
+    let vol = if mute { 0.0 } else { vol.min(1.0) };
+    match e {
+        2 => hand(f, Hand::Lever, 780.0, TOP + 104.0, 74.0, -160.0 + 140.0 * vol, [0.906, 0.812, 0.557]),
+        3 => hand(f, Hand::Mark, 780.0, TOP + 68.0, 33.0, -225.0 + 270.0 * vol, era::rgb(lk.dash_ink)),
+        _ => {}
+    }
+    f.push(Draw::Art(era::art("big_vol"), rect(710.0, TOP, 140.0, 158.0)));
+
+    // the recorder: the pen's line over the last half minute, then the date and the weather
+    let (x0, y0) = (8.0, 41.0);
+    let ink = lk.text;
+    let line = |f: &mut Frame, s: String, y: f32, size: f32, c: u32| {
+        let s = fit(f.text, &s, (size * u).max(12.0), Face::Ui, px(176.0));
+        let (x, y) = at(x0 + 100.0, y0 + y);
+        f.label(s, x, y, (size * u).max(12.0), era::rgb(c), Face::Ui, Align::Center);
+    };
+    match &v.weather {
+        Some(w) => {
+            line(f, crate::gauges::long_date(), 121.0, 15.0, ink);
+            line(f, w.clone(), 141.0, 13.0, lk.dim);
+        }
+        None => line(f, crate::gauges::long_date(), 131.0, 15.0, ink),
+    }
+    let (w, h) = (172.0, 78.0);
+    let n = v.load.len();
+    let step = 2.0 / u.max(0.4);
+    let height = |x: f32| {
+        let k = (x / w).clamp(0.0, 1.0) * (n - 1) as f32;
+        let i = (k as usize).min(n - 2);
+        let t = k - i as f32;
+        let t = t * t * (3.0 - 2.0 * t);
+        let value = (v.load[i] + (v.load[i + 1] - v.load[i]) * t).clamp(0.0, 1.0);
+        y0 + 14.0 + 2.0 + (h - 5.0) * (1.0 - value)
+    };
+    let trace = era::rgba(if e == 1 { 0x8c2f1b } else { lk.needle });
+    let mut x = 0.0;
+    while x < w {
+        let (a, b) = (at(x0 + 14.0 + x, height(x)), at(x0 + 14.0 + (x + step).min(w), height((x + step).min(w))));
+        let (lo, hi) = (a.1.min(b.1), a.1.max(b.1));
+        f.push(Draw::Solid(Rect::new((a.0, lo).into(), ((b.0 - a.0).max(1), hi - lo + 2).into()), trace));
+        x += step;
+    }
+    f.push(Draw::Art(era::art("sheet"), rect(x0, y0, 200.0, 168.0)));
+
+    f.push(Draw::Art(era::art("wheel"), rect(-880.0, 0.0, 560.0, ERA_CABIN)));
+    f.push(Draw::Art(era::art("cabin"), area));
 }
 
 /// Where each instrument sits, right to left from AXEL's box. Ones that would run into the

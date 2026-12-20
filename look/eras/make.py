@@ -115,7 +115,7 @@ def y1920():
     art(E, "plate", 120, 70, (poly([(12, 4), (108, 4), (108, 11), (119, 11), (119, 61), (108, 61), (108, 68), (12, 68), (12, 61), (1, 61), (1, 11), (12, 11)], "#000", 'opacity=".45"') + poly([(12, 2), (108, 2), (108, 9), (119, 9), (119, 59), (108, 59), (108, 66), (12, 66), (12, 59), (1, 59), (1, 9), (12, 9)], "#0d1214", f'stroke="{gold}" stroke-width="1.8"')))
     for n, c, k in (("on", "url(#bakeon)", gold), ("off", "url(#bake)", "#4a4034")): art(E, f"tab_{n}", 80, 38, rect(.5, .5, 79, 37, c, 3, f'stroke="{k}"'))
     art(E, "drive", 120, 40, rect(.5, .5, 119, 39, "url(#lit)", 2, f'stroke="{gold}" stroke-width="1"'))
-    f, c, bz, ui = "#0b0e10", "#f2e6c8", "url(#nickel)", "Josefin"
+    f, c, bz, ui = "#0b0e10", "#f2e6c8", "url(#brass)", "Josefin"
     for n, a in (("CPU", {"red": .82}), ("RAM", {})): art(E, n.lower(), 64, 64, face(32, 31, 30, 0, n, f, c, "#ff7a3c", ui, bz, **a))
     for n in ("NET", "BAT"): art(E, n.lower(), 54, 54, face(27, 26, 25, 0, n, f, c, "#ff7a3c", ui, bz, a0=-160, a1=-20))
     art(E, "drum", 20, 36, rect(1, 1, 18, 34, "url(#drum)", 1.5, f'stroke="{gold}" stroke-width=".7"'))
@@ -123,6 +123,96 @@ def y1920():
     icons(E, gold, "#ff8a4c", lambda on: rect(3, 3, 28, 28, "#26150d", 3, f'stroke="{gold}" stroke-width="1"') if on else "")
     art(E, "panel", 300, 300, stepped(1.5, 1.5, 297, 297, 11, "#0e1518", gold, 2.2) + stepped(8, 8, 284, 284, 11, "none", gold, .7), 2)
     art(E, "panel_s", 80, 80, stepped(1, 1, 78, 78, 5, "#0e1518", gold, 1.8))
+
+# ---- the car's dashboard, over the road: a board as wide as the screen, 215 high, and what is on it
+CAB = 215
+def bigdial(era, name, label, sub, face_, ink, font, num, red=None):
+    """A large instrument: 156 by 158, its middle at 78, 77, its needle 48 long, -225..45."""
+    x, y, r = 78, 77, 74
+    o = [circ(x + 1, y + 4, r, "#000", 'opacity=".5" filter="url(#soft1)"'), circ(x, y, r, "url(#brass)"), circ(x, y, r - 3, "none", 'stroke="#000" stroke-opacity=".28" stroke-width="1.4"'), circ(x, y, r - 8, "none", 'stroke="#000" stroke-opacity=".45" stroke-width="1"'), circ(x, y, r - 9, face_)]
+    ang = lambda v: -225 + 270 * v
+    if red:
+        x1, y1 = pt(x, y, 56, ang(red)); x2, y2 = pt(x, y, 56, ang(1))
+        o.append(f'<path d="M{x1:.1f} {y1:.1f} A56 56 0 0 1 {x2:.1f} {y2:.1f}" fill="none" stroke="#b8321f" stroke-width="6"/>')
+    o.append(f'<path d="M{pt(x,y,60,ang(0))[0]:.1f} {pt(x,y,60,ang(0))[1]:.1f} A60 60 0 1 1 {pt(x,y,60,ang(1))[0]:.1f} {pt(x,y,60,ang(1))[1]:.1f}" fill="none" stroke="{ink}" stroke-width=".9"/>')
+    for i in range(51):
+        big, mid = i % 10 == 0, i % 5 == 0; o.append(line(*pt(x, y, 60, ang(i / 50)), *pt(x, y, 50 if big else 54 if mid else 56.5, ang(i / 50)), ink, 2 if big else 1.1 if mid else .6))
+    for i in range(6): px, py = pt(x, y, 40.5, ang(i / 5)); o.append(txt(px, py + 4, str(i * 20), 11.5, ink, num, "middle"))
+    o += [txt(x, y + 45, label, 9.6, ink, font, "middle", 'letter-spacing=".5"'), txt(x, y + 55, sub, 6.4, ink, font, "middle", 'opacity=".75"')]
+    o += [circ(x, y, 7, "url(#brass)", 'stroke="#000" stroke-opacity=".5" stroke-width=".8"'), f'<ellipse cx="{x-14}" cy="{y-34}" rx="36" ry="17" fill="#fff" opacity=".12"/>']
+    art(era, name, 156, 158, "".join(o), 2.5)
+def bigclock(era, face_, ink, font, roman):
+    s = clockface(78, 77, 74, face_, ink, font, roman); s = s[:s.index("<polygon")]
+    art(era, "big_clock", 156, 158, circ(79, 81, 74, "#000", 'opacity=".5" filter="url(#soft1)"') + s + circ(78, 77, 5, ink), 2.5)
+def hub(era): art(era, "hub", 16, 16, circ(8, 8.6, 7.4, "#000", 'opacity=".4"') + circ(8, 8, 6.8, "url(#brass)", 'stroke="#000" stroke-opacity=".55" stroke-width=".8"'), 4)
+def wheel(era, rim, spoke, hub, glint):
+    """The upper part of the steering wheel; its middle is below the picture."""
+    cx, cy, r = 280, 300, 262; o = [circ(cx + 4, cy + 9, r, "none", 'stroke="#000" stroke-width="22" opacity=".4" filter="url(#soft1)"')]
+    for a in (-150, -118, -62, -30) if era != 1920 else (-135, -45):
+        p, q = pt(cx, cy, 40, a), pt(cx, cy, r, a); o.append(line(p[0] + 3, p[1] + 6, q[0] + 3, q[1] + 6, "#000", 15, 'opacity=".35" filter="url(#soft1)"') + line(*p, *q, "#000", 14) + line(*p, *q, spoke, 11) + line(*pt(cx, cy, 40, a - 1), *pt(cx, cy, r, a - .5), "#fff", 2, 'opacity=".35"'))
+    o += [circ(cx, cy, r, "none", 'stroke="#0a0705" stroke-width="22"'), circ(cx, cy, r, "none", f'stroke="{rim}" stroke-width="18"'), circ(cx, cy, r + 4, "none", f'stroke="{glint}" stroke-width="3.4" opacity=".55"'), circ(cx, cy, r - 7, "none", 'stroke="#000" stroke-width="3" opacity=".3"')]
+    if era == 1900: o += [line(*pt(cx, cy, r - 9, a), *pt(cx, cy, r + 9, a), "#2a1206", 1.4) for a in range(-168, -10, 18)]
+    if era == 1910: o += [circ(*pt(cx, cy, r - 4, a), 4, "#000", 'opacity=".35"') for a in range(-170, -8, 5)]
+    if era == 1920: o += [circ(cx, cy, r, "none", 'stroke="#d9ae5f" stroke-width="1.4"')]
+    o += [circ(cx, cy, 98, "#000", 'opacity=".4"'), circ(cx, cy, 96, hub), circ(cx, cy, 88, "none", 'stroke="#000" stroke-opacity=".4" stroke-width="1.5"')]
+    art(era, "wheel", 560, CAB, "".join(o), 2)
+def roll(top, c1, c2, nail, gap=34):
+    """The padded edge along the top: leather, with a row of nails."""
+    y = lambda x: 34 - 18 * math.sin(math.pi * x / W); xs = range(0, W + 1, 28); up = [(x, y(x)) for x in xs] + [(W, y(W))]; lo = [(x, b + 24) for x, b in up]
+    P = lambda ps: " ".join(f"{a:.1f},{b:.1f}" for a, b in ps)
+    o = poly([(a, b + 10) for a, b in up] + [(a, b + 12) for a, b in reversed(lo)], "#000", 'opacity=".55" filter="url(#soft1)"') + poly(up + lo[::-1], c1) + poly([(a, b + 1) for a, b in up] + [(a, b - 13) for a, b in reversed(lo)], c2, 'opacity=".85"')
+    o += f'<polyline points="{P([(a, b + 4) for a, b in up])}" fill="none" stroke="#fff" stroke-width="2" opacity=".16"/>'
+    return o + "".join(circ(x, y(x) + 19, 2.3, nail, 'stroke="#000" stroke-opacity=".5" stroke-width=".6"') for x in range(gap // 2, W, gap))
+def board(fill, over=""):
+    """The board itself, under the padded edge."""
+    ys = [(x, 48 - 18 * math.sin(math.pi * x / W)) for x in range(0, W + 1, 28)] + [(W, 48)]
+    cid = '<clipPath id="bd"><polygon points="' + " ".join(f"{a:.1f},{b:.1f}" for a, b in ys + [(W, CAB), (0, CAB)]) + '"/></clipPath>'
+    return cid + '<g clip-path="url(#bd)">' + rect(0, 0, W, CAB, fill) + over + "</g>"
+SHADE = '<linearGradient id="bsh" x1="0" y1="0" x2="0" y2="1"><stop offset=".15" stop-opacity=".5"/><stop offset=".4" stop-opacity="0"/><stop offset="1" stop-opacity=".4"/></linearGradient>' + rect(0, 0, W, CAB, "url(#bsh)")
+def sheet(era, paper, grid, ink, font, frame):
+    """The recorder: a strip of paper (14..186 by 14..92) the pen draws on; the date and the weather below."""
+    o = frame + rect(13, 13, 174, 80, "#000", 1, 'opacity=".5"') + rect(14, 14, 172, 78, paper)
+    o += "".join(line(14, 14 + i * 13, 186, 14 + i * 13, grid, .6) for i in range(1, 6)) + "".join(line(14 + i * 17.2, 14, 14 + i * 17.2, 92, grid, .6) for i in range(1, 10))
+    art(era, "sheet", 200, 168, o + txt(100, 106, "PROCESSOR, LAST HALF MINUTE", 8, ink, font, "middle", 'letter-spacing=".4"'), 2.5)
+def scaled(body, k, tx=0, ty=0): return f'<g transform="translate({tx} {ty}) scale({k})">{body}</g>'
+
+def cab1900():
+    E, ink, en = 1900, "#2c2418", "url(#enamel)"
+    o = board("#6d3a1e", rect(0, 0, W, CAB, "url(#wood)") + rect(0, 0, W, CAB, "#fff", 0, 'filter="url(#grain)" opacity=".65"') + SHADE)
+    o += rect(0, 205, W, 3, "url(#brass)") + roll(0, "#3f160e", "#6b2a1a", "url(#brass)")
+    for sx, x0 in ((1, 596), (-1, 1700)):   # a line of brass let into the wood, flowing round the instruments
+        o += f'<path d="M{x0-590*(sx>0)} 196 H{x0}" stroke="#d7a94c" stroke-width="1.4" opacity=".7"/>'
+    art(E, "cabin", W - 12, CAB, o, 1.5, 6); hub(E)
+    wheel(E, "#8a4a25", "url(#brass)", "url(#brass)", "#ffd9a0")
+    bigdial(E, "big_cpu", "PROCESSOR", "steam pressure, per cent", en, ink, "Elsie", "Elsie", .82); bigdial(E, "big_net", "WIRELESS", "strength of signal", en, ink, "Elsie", "Elsie"); bigclock(E, en, ink, "Elsie", True)
+    # the oil in its glass (the level is drawn live: x 58..98, y 24..118)
+    g = rect(46, 8, 64, 16, "url(#brass)", 4) + rect(54, 24, 48, 96, "#f7f0dc", 4) + rect(46, 118, 64, 16, "url(#brass)", 4) + "".join(circ(x, y, 2.4, "#5b3a10") for x in (53, 103) for y in (16, 126))
+    art(E, "big_ram", 156, 158, rect(48, 14, 64, 124, "#000", 6, 'opacity=".45" filter="url(#soft1)"') + g + rect(44, 138, 68, 16, "url(#brass)", 2) + txt(78, 149.5, "MEMORY", 10.5, ink, "Elsie", "middle"), 2.5)
+    art(E, "big_oil", 40, 94, rect(0, 0, 40, 94, "url(#oil)", 2) + rect(0, 0, 40, 3, "#ffe1a0"), 2.5)
+    art(E, "big_glint", 156, 158, rect(60, 28, 7, 88, "#fff", 3, 'opacity=".55"') + "".join(line(86 if i % 2 else 80, 30 + i * 11, 98, 30 + i * 11, ink, 1.2) for i in range(9)), 2.5)
+    L = f'<path d="M50 112 C32 76 38 40 60 12 H96 C118 40 124 76 106 112z" fill="#ffe9b0" opacity=".34" stroke="#f3d996" stroke-width="2.6"/>'
+    art(E, "big_bat", 156, 158, rect(54, 5, 48, 9, "url(#brass)", 3) + L + rect(44, 110, 68, 13, "url(#brass)", 4) + rect(54, 122, 48, 14, "url(#brass)", 3) + rect(40, 138, 76, 16, "url(#brass)", 2) + txt(78, 149.5, "BATTERY", 10.5, ink, "Elsie", "middle"), 2.5)
+    s = dash1900(); i = s.index('<path d="M1418'); j = s.index("<circle", i)
+    art(E, "big_vol", 140, 158, scaled(s[i:j], 1.9, -2656, -1656 - 0) + rect(34, 138, 72, 16, "url(#brass)", 2) + txt(70, 149.5, "SOUND", 10.5, ink, "Elsie", "middle"), 2.5)
+    sheet(E, "#f4e6c2", "#cbb184", "#2c2418", "Elsie", rect(3, 5, 196, 162, "#000", 8, 'opacity=".45" filter="url(#soft1)"') + rect(1, 1, 198, 164, "url(#brass)", 8) + rect(7, 7, 186, 152, "#fbf1d8", 4, f'stroke="{ink}" stroke-opacity=".5"'))
+def cab1910():
+    E, ink, en, br = 1910, "#1d1a16", "url(#enamel)", "Federo"
+    grain = '<filter id="mah" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".006 .22" numOctaves="4" seed="21"/><feColorMatrix values="0 0 0 0 .12  0 0 0 0 .03  0 0 0 0 .02  0 3 0 0 -1.2"/></filter>'
+    o = grain + board("#5a1f14", rect(0, 0, W, CAB, "#fff", 0, 'filter="url(#mah)" opacity=".75"') + SHADE) + rect(0, 200, W, 4, "url(#brass)") + rect(0, 208, W, 1.6, "url(#brass)") + roll(0, "#14110f", "#39322c", "url(#brass)", 46)
+    art(E, "cabin", W - 12, CAB, o, 1.5, 6); hub(E); wheel(E, "#1b1714", "url(#brass)", "#14110f", "#cbbfae")
+    for n, l, sub, r in (("cpu", "PROCESSOR", "PER CENT", .82), ("ram", "MEMORY", "PER CENT", None), ("net", "WIRELESS", "SIGNAL", None), ("bat", "BATTERY", "CHARGE", None)): bigdial(E, f"big_{n}", l, sub, en, ink, br, br, r)
+    bigclock(E, en, ink, br, False)
+    qx, qy = 70, 104; art(E, "big_vol", 140, 158, f'<path d="M{qx-46} {qy-20} A50 50 0 0 1 {qx+46} {qy-20}" fill="none" stroke="#000" stroke-width="20" opacity=".4" transform="translate(1 4)" filter="url(#soft1)"/><path d="M{qx-47} {qy-17} A50 50 0 0 1 {qx+47} {qy-17}" fill="none" stroke="url(#brass)" stroke-width="17"/>' + "".join(line(*pt(qx, qy, 44, -160 + i * 14), *pt(qx, qy, 55, -160 + i * 14), "#4a3410", 1.8) for i in range(11)) + circ(qx, qy, 13, "url(#brass)", 'stroke="#000" stroke-opacity=".4"') + rect(36, 132, 68, 17, "url(#brass)", 8) + txt(70, 144.5, "VOLUME", 11, ink, br, "middle"), 2.5)
+    sheet(E, "#fbf6e6", "#cfc5a6", ink, br, rect(3, 5, 196, 162, "#000", 6, 'opacity=".5" filter="url(#soft1)"') + rect(1, 1, 198, 164, "url(#brass)", 5) + rect(7, 7, 186, 152, "#f5ecd6", 2, 'stroke="#1f4231" stroke-width="1.4"'))
+def cab1920():
+    E, gold, f, c, ui, br = 1920, "#d9ae5f", "#0b0e10", "#f2e6c8", "Josefin", "Limelight"
+    o = board("#0b2a30", rect(0, 0, W, CAB, "url(#lacq)") + "".join(poly([(853, 330), (853 + math.cos(a) * 1400, 330 - math.sin(a) * 1400), (853 + math.cos(a + .022) * 1400, 330 - math.sin(a + .022) * 1400)], gold, 'opacity=".13"') for a in [i * math.pi / 48 for i in range(49)]) + SHADE)
+    o += "".join(rect(0, y, W, h, gold) for y, h in ((203, 2.4), (209, 1))) + roll(0, "#0a0d0e", "#2b3335", gold, 60)
+    art(E, "cabin", W - 12, CAB, o, 1.5, 6); hub(E); wheel(E, "#15100c", "url(#brass)", "#0d1214", "#b99")
+    for n, l, sub, r in (("cpu", "PROCESSOR", "PER CENT", .82), ("ram", "MEMORY", "PER CENT", None), ("net", "WIRELESS", "SIGNAL", None), ("bat", "BATTERY", "CHARGE", None)): bigdial(E, f"big_{n}", l, sub, f, c, ui, br, r)
+    bigclock(E, f, gold, br, False)
+    art(E, "big_vol", 140, 158, circ(71, 72, 56, "#000", 'opacity=".5" filter="url(#soft1)"') + circ(70, 68, 55, "url(#brass)") + poly([pt(70, 68, 46 if i % 2 else 51, i * 6) for i in range(60)], "url(#bakek)") + circ(70, 68, 34, "none", f'stroke="{gold}" stroke-width="1.2"') + txt(70, 146, "VOLUME", 13, gold, ui, "middle", 'letter-spacing="1.5"'), 2.5)
+    sheet(E, "#12191b", "#2f3d3c", gold, ui, stepped(1.5, 1.5, 197, 164, 7, "#0d1214", gold, 1.8))
 
 def lock(era, sc):
     """The lock's picture: the road, and a panel in the middle for the time and the password."""
@@ -139,7 +229,7 @@ def lock(era, sc):
 def card(era, sc, da): art(era, "card", W, H, sc() + window(era) + da(), .3)
 want = [int(a) for a in sys.argv[1:]] or [1900, 1910, 1920]
 for e, f, sc, da in ((1900, y1900, scene1900, dash1900), (1910, y1910, scene1910, dash1910), (1920, y1920, scene1920, dash1920)):
-    if e in want: f(); card(e, sc, da); lock(e, sc)
+    if e in want: f(); card(e, sc, da); lock(e, sc); {1900: cab1900, 1910: cab1910, 1920: cab1920}[e]()
 with ThreadPoolExecutor(4) as p: list(p.map(run, jobs))
 if len(want) == 3:
     with open(f"{OUT}/../era_art.rs", "w") as f:

@@ -657,7 +657,7 @@ mod tests {
     #[test]
     fn every_theme_has_its_parts() {
         for (i, e) in ERAS.iter().enumerate().skip(1) {
-            for p in ["back", "dash", "tab_on", "tab_off", "drive", "car", "card", "panel", "panel_s", "cpu", "net", "i_chat", "i_set_on", "i_grid", "i_power"] {
+            for p in ["back", "dash", "tab_on", "tab_off", "drive", "car", "card", "panel", "panel_s", "cpu", "net", "cabin", "wheel", "hub", "sheet", "lock", "big_cpu", "big_ram", "big_net", "big_bat", "big_clock", "big_vol", "i_chat", "i_set_on", "i_grid", "i_power"] {
                 let name = format!("{}/{p}", e.0);
                 assert!(size_of(&name).is_some_and(|s| s.0 > 8 && s.1 > 8), "{name}");
             }
