@@ -126,7 +126,7 @@ def y1920():
 
 def lock(era, sc):
     """The lock's picture: the road, and a panel in the middle for the time and the password."""
-    x, y, w, h = W / 2 - 215, H / 2 - 160, 430, 300
+    x, y, w, h = W / 4 - 215, H / 2 - 160, 430, 300
     ink, paper = {1900: ("#2c2418", "#f8edd2"), 1910: ("#1f4231", "#faf4e4"), 1920: ("#d9ae5f", "#0e1518")}[era]
     p = rect(x + 4, y + 9, w, h, "#000", 8, 'opacity=".35" filter="url(#soft1)"')
     if era == 1920: p += stepped(x, y, w, h, 11, paper, ink, 2.2) + stepped(x + 7, y + 7, w - 14, h - 14, 11, "none", ink, .7)

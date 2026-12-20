@@ -108,7 +108,7 @@ const LOGO_ROWS: u32 = 12;
 fn logo_sixel() -> Option<PathBuf> {
     let a = hex(crate::cockpit::accent_rgb());
     let d = dir();
-    let six = d.join(format!("logo2-{a}{}.sixel", if crate::era::on() { "-theme" } else { "" }));
+    let six = d.join(format!("logo3-{a}{}.sixel", if crate::era::on() { "-theme" } else { "" }));
     if six.is_file() {
         return Some(six);
     }
@@ -116,8 +116,11 @@ fn logo_sixel() -> Option<PathBuf> {
     let svg = d.join("logo.svg");
     let drawn = LOGO_SVG.replace("ACCENT", &format!("#{a}"));
     std::fs::write(&svg, if crate::era::on() { crate::era::recolour(&drawn) } else { drawn }).ok()?;
-    let ok = std::process::Command::new("rsvg-convert").args(["-w", &LOGO_PX.to_string(), "--background-color", &format!("#{:06x}", crate::era::look().glass), "-o"]).arg(&png).arg(&svg).status().is_ok_and(|s| s.success());
-    let ok = ok && std::process::Command::new("magick").arg(&png).arg("+dither").arg(format!("sixel:{}", six.display())).status().is_ok_and(|s| s.success());
+    let paper = format!("#{:06x}", crate::era::look().glass);
+    let ok = std::process::Command::new("rsvg-convert").args(["-w", &LOGO_PX.to_string(), "--background-color", &paper, "-o"]).arg(&png).arg(&svg).status().is_ok_and(|s| s.success());
+    // (a sixel is strips of six rows: a last one half used would be black below)
+    let full = format!("{LOGO_PX}x{}", image::image_dimensions(&png).map_or(LOGO_PX, |d| d.1).div_ceil(6) * 6);
+    let ok = ok && std::process::Command::new("magick").arg(&png).args(["-background", &paper, "-gravity", "north", "-extent", &full]).arg("+dither").arg(format!("sixel:{}", six.display())).status().is_ok_and(|s| s.success());
     ok.then_some(six)
 }
 

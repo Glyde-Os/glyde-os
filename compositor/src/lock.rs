@@ -115,7 +115,7 @@ label {{
     color = rgb({accent:06x})
     font_size = 72
     font_family = {brand}
-    position = 0, 84
+    position = -25%, 84
     halign = center
     valign = center
 }}
@@ -125,7 +125,7 @@ label {{
     color = rgb({dim:06x})
     font_size = 18
     font_family = {ui}
-    position = 0, 14
+    position = -25%, 14
     halign = center
     valign = center
 }}
@@ -145,7 +145,7 @@ input-field {{
     fail_text = $FAIL
     dots_size = 0.22
     dots_spacing = 0.4
-    position = 0, -62
+    position = -25%, -62
     halign = center
     valign = center
 }}
