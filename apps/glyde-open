@@ -1,0 +1,48 @@
+#!/usr/bin/python3 -IS
+"""Starts a Glyde app: installed as glyde-files, glyde-notes... (the name says which).
+
+Glyde keeps one app process warm (glyde_warm.py): this hands it the job, and the window is there in
+a moment. When there is none, or it can't take this one, the app starts by itself as always.
+Kept tiny on purpose: it runs before every app.
+"""
+import os
+import sys
+
+name = os.path.basename(sys.argv[0])
+here = os.path.dirname(os.path.realpath(__file__))
+app = next((p for p in (f"{d}/{name}/{name}" for d in (here, "/usr/local/lib/glyde/apps")) if os.path.isfile(p)), None)
+if app is None:
+    sys.exit(f"{name}: not a Glyde app")
+
+
+def in_terminal():
+    """Typed in a terminal: the app stays there, with its messages and Ctrl+C."""
+    for fd in (0, 1, 2):
+        try:
+            if os.ttyname(fd).startswith("/dev/pts/"):
+                return True
+        except OSError:
+            pass
+    return False
+
+
+def hand_over():
+    run, screen = os.environ.get("XDG_RUNTIME_DIR"), os.environ.get("WAYLAND_DISPLAY")
+    if not run or not screen or in_terminal():
+        return False
+    import _socket
+    s = _socket.socket(_socket.AF_UNIX, _socket.SOCK_STREAM)
+    s.settimeout(1.0)
+    try:
+        s.connect(f"{run}/glyde-warm-{os.path.basename(screen)}")
+        env = [k + b"=" + v for k, v in os.environb.items()]
+        parts = [app.encode(), os.getcwdb(), str(len(env)).encode(), *env, *map(os.fsencode, sys.argv[1:])]
+        s.sendall(b"\0".join(parts))
+        s.shutdown(_socket.SHUT_WR)
+        return s.recv(1) == b"y"
+    except OSError:
+        return False
+
+
+if not hand_over():
+    os.execv("/usr/bin/python3", ["python3", app, *sys.argv[1:]])

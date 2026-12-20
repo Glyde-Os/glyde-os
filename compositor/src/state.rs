@@ -575,6 +575,11 @@ impl Desk {
         if let Some(agent) = AGENTS.iter().find(|a| std::path::Path::new(a).is_file()) {
             self.spawn(agent);
         }
+        // one app process warm and waiting, so Glyde's own apps open in a moment (after the start's rush)
+        const WARM: &str = "/usr/local/lib/glyde/glyde_warm.py";
+        if std::path::Path::new(WARM).is_file() {
+            self.spawn(&format!("python3 {WARM} 4"));
+        }
         let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_default();
         let list = std::fs::read_to_string(home.join(".config/glyde/autostart")).unwrap_or_default();
         for line in list.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {

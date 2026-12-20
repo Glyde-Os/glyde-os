@@ -6,7 +6,7 @@
 #   /usr/local/share/glyde/hyprlock.conf (the screen lock's look),
 #   the password window: /usr/local/bin/glyde-polkit,
 #   Glyde's own apps: /usr/local/bin/glyde-{files,notes,pictures,music,store,browser} with their
-#   /usr/local/share/applications/glyde-*.desktop, /usr/local/lib/glyde/glyde_ui.py (their shared look)
+#   /usr/local/share/applications/glyde-*.desktop, /usr/local/lib/glyde/{glyde_ui.py,glyde_warm.py,apps/} (the apps and what they share)
 #   and their logos, /usr/local/share/icons/hicolor/scalable/apps/os.glyde.*.svg
 # Run as root:   pkexec tools/install.sh
 # Remove again:  pkexec tools/install.sh --remove
@@ -20,14 +20,17 @@ gone() { # take away everything installed under a name
           "$PREFIX/usr/share/wayland-sessions/$1.desktop" \
           "$PREFIX/usr/share/xdg-desktop-portal/$1-portals.conf" \
           "$PREFIX/usr/local/share/$1/hyprlock.conf" \
-          "$PREFIX/usr/local/lib/$1/glyde_ui.py"
+          "$PREFIX/usr/local/lib/$1/glyde_ui.py" "$PREFIX/usr/local/lib/$1/glyde_warm.py"
     rm -f "$PREFIX/usr/local/bin/$1-polkit" "$PREFIX/usr/local/bin/$1-picker" \
           "$PREFIX/usr/share/xdg-desktop-portal/portals/$1.portal" \
           "$PREFIX/usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.$1.service"
     for app in files notes pictures music store browser; do
         rm -f "$PREFIX/usr/local/bin/$1-$app" "$PREFIX/usr/local/share/applications/$1-$app.desktop"
+        rm -f "$PREFIX/usr/local/lib/$1/apps/$1-$app/$1-$app"
+        rmdir "$PREFIX/usr/local/lib/$1/apps/$1-$app" 2>/dev/null || true
         rm -f "$PREFIX/usr/local/share/icons/hicolor/scalable/apps/os.$1.${app^}.svg"
     done
+    rmdir "$PREFIX/usr/local/lib/$1/apps" 2>/dev/null || true
     rmdir "$PREFIX/usr/local/lib/$1" 2>/dev/null || true
     rmdir "$PREFIX/usr/local/share/$1" 2>/dev/null || true
     echo "$1 removed."
@@ -45,8 +48,16 @@ install -Dm644 "$SRC/session/glyde.desktop" "$PREFIX/usr/share/wayland-sessions/
 install -Dm644 "$SRC/session/glyde-portals.conf" "$PREFIX/usr/share/xdg-desktop-portal/glyde-portals.conf"
 install -Dm644 "$SRC/session/glyde-hyprlock.conf" "$PREFIX/usr/local/share/glyde/hyprlock.conf"
 install -Dm644 "$SRC/apps/glyde_ui.py" "$PREFIX/usr/local/lib/glyde/glyde_ui.py"
+# the apps themselves are in /usr/local/lib/glyde/apps; what you start is glyde-open under their name,
+# which gives the job to the app process that glyde_warm.py keeps ready (the browser starts by itself)
+install -Dm644 "$SRC/apps/glyde_warm.py" "$PREFIX/usr/local/lib/glyde/glyde_warm.py"
 for app in files notes pictures music store browser; do
-    install -Dm755 "$SRC/apps/glyde-$app/glyde-$app" "$PREFIX/usr/local/bin/glyde-$app"
+    if [ "$app" = browser ]; then
+        install -Dm755 "$SRC/apps/glyde-$app/glyde-$app" "$PREFIX/usr/local/bin/glyde-$app"
+    else
+        install -Dm755 "$SRC/apps/glyde-$app/glyde-$app" "$PREFIX/usr/local/lib/glyde/apps/glyde-$app/glyde-$app"
+        install -Dm755 "$SRC/apps/glyde-open" "$PREFIX/usr/local/bin/glyde-$app"
+    fi
     install -Dm644 "$SRC/apps/glyde-$app/glyde-$app.desktop" "$PREFIX/usr/local/share/applications/glyde-$app.desktop"
     install -Dm644 "$SRC/apps/icons/os.glyde.${app^}.svg" "$PREFIX/usr/local/share/icons/hicolor/scalable/apps/os.glyde.${app^}.svg"
 done
