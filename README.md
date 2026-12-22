@@ -23,6 +23,9 @@ Website: **https://glyde-os.github.io** · Video: **[what Glyde can do, 6 minute
 > **Status: early (0.1).** Used daily, installed fresh on real laptops and tested in virtual machines. Expect rough edges, and please
 > report what you find in [Issues](../../issues).
 
+**Newest update: 0.1.18** (22 December 2026): Glyde Browser shows pages two to four times sooner, with ads and cookie
+banners still hidden. Already have Glyde? Get it from **Settings > Update**. [Every change](CHANGELOG.md).
+
 ## What it needs
 
 - A 64-bit PC with graphics that do OpenGL ES 2 or newer: Intel and AMD; NVIDIA GTX 16xx, RTX and newer get NVIDIA's
