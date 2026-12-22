@@ -213,13 +213,33 @@ class Speed(unittest.TestCase):
             self.assertFalse(gb.cheap_selector(sel), sel)
 
     def test_costly_hiding_is_checked_not_styled(self):
-        text = "##.ad\n##[data-ad-cls]\n~keep.com##[data-ad-x]\n@@||off.com^$generichide\n"
+        text = "##.ad\n##[data-ad-cls]\n~keep.com##[data-ad-x]\n@@||off.com^$generichide\n##.a,.b\n~keep.com##div#top.x\n"
         rules, index = gb.cosmetic_build([text])
         sels = [r["action"]["selector"] for r in json.loads(rules) if r["action"]["type"] == "css-display-none"]
-        self.assertEqual(sels, [".ad"])
+        self.assertEqual(sels, [".a,.b"])  # no single class or id to wait for: WebKit's sheet, as before
+        self.assertEqual(index["gen"], {".ad": [".ad"], "#top": ["div#top.x"]})
+        self.assertEqual(gb.gen_hides(index, "news.example.com"), (False, []))
+        self.assertEqual(gb.gen_hides(index, "www.keep.com"), (False, ["div#top.x"]))
+        self.assertEqual(gb.gen_hides(index, "off.com"), (True, []))
         self.assertEqual(sorted(gb.late_hides(index, "news.example.com")), ["[data-ad-cls]", "[data-ad-x]"])
         self.assertEqual(gb.late_hides(index, "www.keep.com"), ["[data-ad-cls]"])
         self.assertEqual(gb.late_hides(index, "off.com"), [])
+
+
+    def test_selector_keys(self):
+        cases = {".ad-banner": ".ad-banner", "div#top.ad": "#top", ".a .b > .c:not(.d e)": ".c", "[id^=ad] .sp": ".sp",
+                 "#ad_1:has(> .z)": "#ad_1", "div[class^=x]": None, ".a,.b": None, "#x\\:y": None, "AD-SLOT": None}
+        for sel, key in cases.items():
+            self.assertEqual(gb.selector_key(sel), key, sel)
+
+    def test_page_and_browser_file_keys_alike(self):
+        # GEN_HIDE's look() must find each key in the string gen_bucket filed it in
+        self.assertIn("Math.imul(h, 31) + k.charCodeAt(i)) | 0", gb.GEN_HIDE)
+        self.assertIn("RAW[h & 255]", gb.GEN_HIDE)
+        h = 0
+        for c in ".sponsored-post":
+            h = (h * 31 + ord(c)) % 2**32
+        self.assertEqual(gb.gen_bucket(".sponsored-post"), h & 255)
 
 
 class Lan(unittest.TestCase):

@@ -54,7 +54,7 @@ from gi.repository import Adw, Gdk, GdkPixbuf, Gio, GLib, Graphene, Gtk, JavaScr
 
 APP_ID = "os.glyde.Browser"
 # Glyde's version: tools/install.sh writes it in from compositor/Cargo.toml
-VERSION = "0.1.17"
+VERSION = "0.1.18"
 START = "glyde://start"
 ENGINES = [("duckduckgo", "DuckDuckGo", "https://duckduckgo.com/?q={}"),
            ("brave", "Brave Search", "https://search.brave.com/search?q={}"),
@@ -115,6 +115,18 @@ PAGE_SCRIPT = r"""
     blocked++;
     clearTimeout(timer); timer = setTimeout(() => post({k: 'b', n: blocked}), 120);
   }, true);
+  // pictures that wait until you're near: WebKit starts them one screen away, so a quick scroll outruns them and
+  // shows blank boxes. Start them 2.5 screens ahead, as Chrome does. Looked for again while scrolling, not watched.
+  if (window.IntersectionObserver) {
+    const io = new IntersectionObserver(es => {
+      for (const e of es) if (e.isIntersecting) { io.unobserve(e.target); e.target.loading = 'eager'; }
+    }, { rootMargin: '250% 0px' });
+    const seen = new WeakSet();
+    const look = () => { for (const i of document.querySelectorAll('img[loading="lazy"]')) if (!seen.has(i)) { seen.add(i); io.observe(i); } };
+    let soon = 0;
+    addEventListener('scroll', () => { if (!soon) soon = setTimeout(() => { soon = 0; look(); }, 250); }, { passive: true, capture: true });
+    document.addEventListener('DOMContentLoaded', look, { once: true });
+  }
   addEventListener('load', () => setTimeout(() => {
     const nav = performance.getEntriesByType('navigation')[0];
     post({k: 'w', ms: nav ? Math.round(nav.loadEventStart || nav.duration) : 0,
@@ -332,8 +344,9 @@ COSMETIC_LISTS = ["https://easylist.to/easylist/easylist.txt"] + [
     # the local lists, as Brave adds them: sites at home that the world-wide lists don't know well
     "https://raw.githubusercontent.com/finnish-easylist-addition/finnish-easylist-addition/gh-pages/Finland_adb.txt",
     "https://gurud.ee/ab.txt"]
-COSMETIC_FORMAT = "v4"
-COOKIES_FORMAT = "v4"
+COSMETIC_FORMAT = "v5"
+COOKIES_FORMAT = "v5"
+STILL_GOOD = ("v4",)  # older builds that hide just as well, only slower: used until the new one is made
 
 PROC_OPS = re.compile(r":(has-text|-abp-contains|contains|-abp-has|upward|remove|style|matches-css(?:-before|-after)?|"
                       r"min-text-length|xpath|watch-attr|matches-path|matches-attr|matches-prop|others|remove-attr|"
@@ -413,7 +426,8 @@ def cosmetic_build(texts, blocks=False):
     loads, so thousands of them slow every page. What one site needs goes in the index and is added to that
     site's pages alone, as uBlock and Brave do. blocks: also ||host^ request blocking (the cookie list)."""
     generic, gen_except, specific, entity = {}, {}, {}, {}
-    index = {"js": {}, "jsx": {}, "proc": {}, "procx": {}, "css": {}, "hide": {}, "late": {}, "nogen": []}
+    index = {"js": {}, "jsx": {}, "proc": {}, "procx": {}, "css": {}, "hide": {}, "late": {}, "nogen": [],
+             "gen": {}, "genx": {}}
     block = []
     types = {"script": "script", "image": "image", "stylesheet": "style-sheet", "xmlhttprequest": "raw",
              "subdocument": "document", "font": "font", "media": "media", "other": "raw"}
@@ -527,6 +541,16 @@ def cosmetic_build(texts, blocks=False):
             index["late"][sel] = sorted(neg | gen_except.get(sel, set()))
     index["nogen"] = sorted(nohide | nogeneric)
     generic = {sel: neg for sel, neg in generic.items() if cheap_selector(sel)}
+    # the rest wait for the class or id they need: a page carries only the few rules for what it has (GEN_HIDE).
+    # Handed to WebKit, all 28,000 went into every page and every frame in it: twice the time to show a page.
+    for sel, neg in list(generic.items()):
+        k = selector_key(sel)
+        if k:
+            index["gen"].setdefault(k, []).append(sel)
+            unless = neg | gen_except.get(sel, set())
+            if unless:
+                index["genx"][sel] = sorted(unless)
+            del generic[sel]
     # everywhere: no conditions, so WebKit folds them into one style sheet it shares between pages
     for sel, neg in generic.items():
         unless = neg | gen_except.get(sel, set())
@@ -539,7 +563,7 @@ def cosmetic_build(texts, blocks=False):
             rules.append({"trigger": {"url-filter": ".*", "unless-domain": sorted("*" + d for d in unless)},
                           "action": {"type": "css-display-none", "selector": sel}})
     # sites where generic hiding is off: all of the above stops there, in a handful of rules
-    off = sorted("*" + d for d in nohide | nogeneric)
+    off = sorted("*" + d for d in nohide | nogeneric) if rules else []
     for i in range(0, len(off), 500):
         rules.append({"trigger": {"url-filter": ".*", "if-domain": off[i:i + 500]}, "action": {"type": "ignore-previous-rules"}})
     rules += block  # after the stop, so requests stay blocked there
@@ -549,6 +573,49 @@ def cosmetic_build(texts, blocks=False):
             for sel in sels:
                 add("hide", [d], sel)
     return json.dumps(rules, separators=(",", ":")), index
+
+
+def selector_key(sel):
+    """The class (.x) or id (#x) every element sel matches must carry, from its rightmost part: the page needs
+    the rule only once something has it. None when there's no single one (a list, an escape, only a tag)."""
+    s, depth, last = sel.strip(), 0, 0
+    for i, c in enumerate(s):
+        if c in "([":
+            depth += 1
+        elif c in ")]":
+            depth -= 1
+        elif depth == 0 and c == ",":
+            return None
+        elif depth == 0 and c in " >+~":
+            last = i + 1
+    comp, depth = s[last:], 0
+    for i, c in enumerate(comp):
+        if c in "([":
+            depth += 1
+        elif c in ")]":
+            depth -= 1
+        elif depth == 0 and c in ".#":
+            m = re.match(r"[A-Za-z0-9_-]+", comp[i + 1:])
+            if m and comp[i + 1 + m.end():i + 2 + m.end()] != "\\":
+                return c + m.group(0)
+            return None
+    return None
+
+
+def gen_bucket(key):
+    """Which of GEN_HIDE's 256 strings holds key: the same sum as its look() (31 h + c, 32 bits)."""
+    h = 0
+    for c in key:
+        h = (h * 31 + ord(c)) & 0xFFFFFFFF
+    return h & 255
+
+
+def gen_hides(index, host):
+    """For GEN_HIDE on one site: is generic hiding off there, and which of its rules this site is spared."""
+    keys = set(site_keys(host))
+    if keys & set(index.get("nogen", [])):
+        return True, []
+    return False, [sel for sel, unless in index.get("genx", {}).items() if keys & set(unless)]
 
 
 def cheap_selector(sel):
@@ -592,7 +659,29 @@ LATE_HIDE = r"""
   let pending = [], timer = 0;
   const flush = () => { timer = 0; const nodes = pending; pending = []; for (const n of nodes) if (n.isConnected && left.length) test(n, false); };
   const start = () => {
-    test(document, true);
+    // the first look over the whole page is the costly one: in slices while the browser is idle, so it never
+    // holds up showing the page or answering a click (in one go it added 90 ms to every long page)
+    const idle = window.requestIdleCallback ||  // not in WebKitGTK: slices of 6 ms, a frame apart
+      (f => setTimeout(() => { const end = performance.now() + 6; f({ timeRemaining: () => end - performance.now() }); }, 16));
+    const all = groups.slice();
+    const first = d => {
+      while (all.length && d.timeRemaining() > 2) {
+        const [g, sel] = all.shift();
+        if (document.querySelector(sel)) {
+          const hit = g.filter(s => document.querySelector(s));
+          if (hit.length) {
+            found.push(...hit); left = left.filter(s => !hit.includes(s)); regroup();
+            style.textContent = found.map(s => s + '{display:none!important}').join('\n');
+            if (!style.isConnected) (document.head || document.documentElement).appendChild(style);
+          }
+        }
+      }
+      if (all.length) idle(first, { timeout: 400 });
+    };
+    let begun = false;
+    const begin = () => { if (!begun) { begun = true; idle(first, { timeout: 400 }); } };
+    if (document.readyState === 'complete') begin();
+    else { addEventListener('load', begin, { once: true }); setTimeout(begin, 1500); }  // after the page has shown
     new MutationObserver(list => {
       if (!left.length) return;
       for (const m of list) for (const n of m.addedNodes) if (n.nodeType === 1) pending.push(n);
@@ -601,6 +690,63 @@ LATE_HIDE = r"""
     }).observe(document.documentElement, { childList: true, subtree: true });
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true }); else start();
+})();
+"""
+
+
+# generic hiding, looked up as the page is built: each class and id that turns up brings the rules waiting
+# for it, in one style sheet of the page's own (uBlock Origin's way). RAW: 256 strings "\nkey\tsel\x01sel..." filed by
+# gen_bucket(key), so a lookup reads one small string and nothing is built first (a table cost 25 ms a frame).
+GEN_HIDE = r"""
+(() => {
+  if (window.__glydeGen) return; window.__glydeGen = 1;
+  const cfg = window.__glydeGenCfg || {};
+  if (cfg.off || !document.documentElement) return;
+  const skip = new Set(cfg.skip || []);
+  const look = k => {
+    let h = 0; for (let i = 0; i < k.length; i++) h = (Math.imul(h, 31) + k.charCodeAt(i)) | 0;
+    const b = RAW[h & 255], i = b.indexOf('\n' + k + '\t'); if (i < 0) return;
+    const s = i + k.length + 2, e = b.indexOf('\n', s); return b.slice(s, e < 0 ? b.length : e);
+  };
+  const seen = new Set(), found = [];
+  let style = null, dirty = false;
+  const key = k => {
+    if (seen.has(k)) return; seen.add(k);
+    const v = look(k); if (v === undefined) return;
+    for (const s of v.split('\x01')) if (!skip.has(s)) { found.push(s + '{display:none!important}'); dirty = true; }
+  };
+  const note = el => {
+    const id = el.id; if (id && typeof id === 'string') key('#' + id);
+    const cl = el.classList; if (cl) for (let i = 0; i < cl.length; i++) key('.' + cl[i]);
+  };
+  const walk = root => { note(root); if (root.firstElementChild) for (const el of root.querySelectorAll('[id],[class]')) note(el); };
+  const flush = () => {
+    if (!dirty) return; dirty = false;
+    if (!style) style = document.createElement('style');
+    style.textContent = found.join('\n');  // one rule a line: a selector this engine can't read drops only itself
+    if (!style.isConnected) (document.head || document.documentElement).appendChild(style);
+  };
+  const watch = () => {
+    walk(document.documentElement); flush();  // and what scripts put in the middle while it loaded
+    new MutationObserver(list => {
+      let added = [];
+      for (const m of list) {
+        if (m.type === 'attributes') { if (m.target.nodeType === 1) note(m.target); continue; }
+        for (const n of m.addedNodes) if (n.nodeType === 1) added.push(n);
+      }
+      if (added.length > 400) walk(document.documentElement); else for (const n of added) walk(n);
+      flush();
+    }).observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'id'] });
+  };
+  if (document.readyState !== 'loading') { watch(); return; }
+  // while the page streams in, an observer would slow every element the parser adds (70 ms on a long page):
+  // instead, before each frame is painted, look at what arrived since the last one
+  const all = document.getElementsByTagName('*');
+  let done = 0;
+  const scan = () => { const n = all.length; for (let i = done; i < n; i++) note(all[i]); done = n; flush(); };
+  const frame = () => { if (document.readyState === 'loading') { scan(); requestAnimationFrame(frame); } };
+  scan(); requestAnimationFrame(frame);
+  document.addEventListener('DOMContentLoaded', watch, { once: true });
 })();
 """
 
@@ -6935,10 +7081,11 @@ class App(Adw.Application):
         stamp = os.path.join(d, "cosmetic.stamp")
         try:
             with open(stamp) as f:
-                current = f.read().split()[0] == COSMETIC_FORMAT
+                fmt = f.read().split()[0]
         except (OSError, IndexError):
-            current = False
-        if current:
+            fmt = ""
+        current = fmt == COSMETIC_FORMAT
+        if current or fmt in STILL_GOOD:  # no gap without hiding while a new build is fetched
             self.filter_store.load("cosmetic", None, lambda s, r: self.filter_ready("cosmetic", s.load_finish, r))
 
             def read():
@@ -7012,6 +7159,15 @@ class App(Adw.Application):
         css = css + [sel + " { display: none !important; }" for sel in self.user_hides.get(host, [])]
         T, S = WebKit.UserContentInjectedFrames.TOP_FRAME, WebKit.UserScriptInjectionTime.START
         objs = []
+        gen = self.gen_hide_script()
+        if gen and host:
+            off, skip = gen_hides(self.cosmetic, host)
+            if PREFS["cookie_popups"] and self.cookie_index:
+                coff, cskip = gen_hides(self.cookie_index, host)
+                off, skip = off and coff, skip + cskip  # either list's rules hide unless both stop there
+            cfg = "window.__glydeGenCfg = %s;" % json.dumps({"off": off, "skip": skip})
+            A = WebKit.UserContentInjectedFrames.ALL_FRAMES
+            objs += [WebKit.UserScript.new_for_world(cfg, A, S, SHIELD_WORLD, None, None), gen]
         if js:
             calls = "".join("G(%s,%s);" % (json.dumps(a[0]), json.dumps(a[1:])) for a in js)
             objs.append(WebKit.UserScript.new("(() => {" + SCRIPTLETS + calls + "})();", T, S, None, None))
@@ -7027,6 +7183,24 @@ class App(Adw.Application):
             self.cos_cache.clear()
         self.cos_cache[host] = objs
         return objs
+
+    def gen_hide_script(self):
+        """GEN_HIDE with the generic rules of the lists in use, made once and shared by every page."""
+        cookie = self.cookie_index if PREFS["cookie_popups"] else {}
+        want = (id(self.cosmetic), id(cookie))
+        if getattr(self, "gen_want", None) != want:
+            merged = {}
+            for index in (self.cosmetic, cookie):
+                for k, sels in (index or {}).get("gen", {}).items():
+                    merged.setdefault(k, []).extend(s for s in sels if "\n" not in s and "\x01" not in s)
+            raw = [""] * 256
+            for k, v in merged.items():
+                raw[gen_bucket(k)] += "\n" + k + "\t" + "\x01".join(dict.fromkeys(v))
+            self.gen_script = (WebKit.UserScript.new_for_world(
+                "const RAW = %s;\n%s" % (json.dumps(raw), GEN_HIDE), WebKit.UserContentInjectedFrames.ALL_FRAMES,
+                WebKit.UserScriptInjectionTime.START, SHIELD_WORLD, None, None) if merged else None)
+            self.gen_want = want
+        return self.gen_script
 
     def save_user_hides(self):
         with open(os.path.join(self.data, "hidden-elements.json"), "w") as f:
@@ -7072,10 +7246,10 @@ class App(Adw.Application):
         self.cookie_index = {}
         try:
             with open(os.path.join(d, "cookies.stamp")) as f:
-                cookies_current = f.read().split()[0] == COOKIES_FORMAT
+                cookies_fmt = f.read().split()[0]
         except (OSError, IndexError):
-            cookies_current = False
-        if cookies_current:  # an older build hid with slow per-site rules: wait for the new one
+            cookies_fmt = ""
+        if cookies_fmt == COOKIES_FORMAT or cookies_fmt in STILL_GOOD:  # an older build hid with slow per-site rules: wait for the new one
             self.filter_store.load("cookies", None, lambda s, r: self.filter_ready("cookies", s.load_finish, r))
             try:
                 with open(os.path.join(d, "cookies-index.json")) as f:

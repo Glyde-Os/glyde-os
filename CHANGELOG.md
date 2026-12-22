@@ -3,6 +3,11 @@
 Installed Glyde gets these through **Settings → Update**; log out and back in afterwards.
 Found a problem? Tell us in [Issues](../../issues).
 
+## 0.1.18 (22 December 2026)
+- **Glyde Browser shows pages much sooner.** On nettiauto.com a list of cars appears in about 0.7 seconds instead of 3, and a car's page in 0.8 instead of 1.5. Blocking ads and cookie banners used to add about 28,000 hiding rules to every page and every frame in it; now only the rules a page can actually use are added, as it loads. Ads and cookie banners stay hidden just as before.
+- Pictures further down a page start loading earlier, so fewer empty boxes while you scroll.
+- The first start after updating keeps the old ad lists until the new ones are made, so no ads slip through in between.
+
 ## 0.1.17 (20 December 2026)
 - Changing the wallpaper no longer leaves the screen black for a moment: the old picture stays until the new one is ready.
 - Small pictures and app icons are drawn right at other sizes (125%, 150%, 200%); some looked striped.
