@@ -65,7 +65,7 @@ fn solid(pool: &mut Vec<SolidColorBuffer>, used: &mut usize, rect: Rect, color: 
     )));
 }
 
-fn texture(renderer: &mut GlesRenderer, buf: &MemoryRenderBuffer, x: i32, y: i32, alpha: f32, out: &mut Vec<CockpitElement>) {
+pub(crate) fn texture(renderer: &mut GlesRenderer, buf: &MemoryRenderBuffer, x: i32, y: i32, alpha: f32, out: &mut Vec<CockpitElement>) {
     let at = Point::from((x as f64, y as f64));
     let alpha = (alpha < 1.0).then_some(alpha);
     match MemoryRenderBufferRenderElement::from_buffer(renderer, at, buf, alpha, None, None, Kind::Unspecified) {
@@ -241,6 +241,7 @@ impl Desk {
         let height = px.n(self.layout.size.h);
         let backend = self.backend.as_mut()?;
         let renderer = backend.renderer();
+        let sign = self.journey.as_ref().map_or(0.0, |j| j.sign());
         let mut out: Vec<CockpitElement> = Vec::with_capacity(list.len() + 16);
         let mut used = 0;
         let mut roads = 0;
@@ -387,7 +388,7 @@ impl Desk {
                     let e = picture(buf, r, a);
                     out.push(CockpitElement::Wall(e));
                 }
-                Draw::Era(r) => self.art.scene(renderer, px.rect(r), &self.drive.scene, &mut out),
+                Draw::Era(r) => self.art.scene(renderer, px.rect(r), &self.drive.scene, sign, &mut out),
                 Draw::Art(name, r) => self.art.whole(renderer, &name, px.rect(r), a, &mut out),
                 Draw::Level(name, r, full) => self.art.level(renderer, &name, px.rect(r), full, a, &mut out),
                 Draw::Plate(name, r, edge) => self.art.frame9(renderer, &name, px.rect(r), edge, px.0, a, &mut out),
@@ -559,7 +560,7 @@ impl Desk {
     /// The screen showed our frame: apps may draw again, and so may we.
     pub fn frame_done(&mut self) {
         self.send_frames();
-        if self.needs_redraw || self.chrome.animating() || self.ignition.running() || self.wallpaper_due() {
+        if self.needs_redraw || self.chrome.animating() || self.ignition.running() || self.wallpaper_due() || self.journey.is_some() {
             self.render();
         }
     }
@@ -567,7 +568,9 @@ impl Desk {
     pub fn render(&mut self) {
         self.needs_redraw = false;
         let began = std::time::Instant::now();
+        self.journey_tick();
         let Some(mut elements) = self.build_elements() else { return };
+        self.journey_over(&mut elements);
         let built = began.elapsed();
         if self.draw_cursor && !self.touch.last {
             if let Some(c) = self.cursor_element() {

@@ -43,6 +43,8 @@ pub enum Row {
     Mode(crate::mode::Mode, bool),
     /// "power mode" typed: the list of them
     Modes,
+    /// "drive through time" typed
+    Journey,
     /// lock, sleep, log out...; true once it was asked to make sure
     Power(crate::power::Power, bool),
     /// the place whose weather the road shows ("": none)
@@ -95,6 +97,7 @@ impl Row {
             Row::Trip(_) => "TRIPS",
             Row::Power(..) => "POWER",
             Row::Mode(..) | Row::Modes => "POWER MODE",
+            Row::Journey => "THEME",
             Row::Weather(_) => "WEATHER",
             Row::Bind(..) => "KEYS",
             Row::Net(_) | Row::Join(..) | Row::Show(_) => "WI-FI",
@@ -119,6 +122,7 @@ impl Row {
             Row::NewChat => "New conversation".into(),
             Row::Power(p, _) => p.label().into(),
             Row::Modes => "Power mode: saver, balanced, performance".into(),
+            Row::Journey => "Drive through time  \u{2014}  1900, 1910, 1920 and back".into(),
             Row::Mode(m, _) => format!("{}  \u{2014}  {}", m.label(), m.about()),
             Row::Radio(r) => radio_name(*r).into(),
             Row::Net(n) => n.ssid.clone(),
@@ -188,6 +192,7 @@ impl Row {
             Row::Mode(_, true) => "on".into(),
             Row::Mode(..) => "switch".into(),
             Row::Modes => "open".into(),
+            Row::Journey => "go".into(),
             Row::Dnd(on) => if *on { "switch off" } else { "switch on" }.into(),
             Row::ClearAll(_) => "enter".into(),
             Row::Get(e, _) if e.from() == crate::store::Source::Arch => "get: Arch \u{00b7} password".into(),
@@ -211,6 +216,7 @@ impl Row {
             Row::Power(p, _) => p.badge().into(),
             Row::Mode(m, _) => m.badge().into(),
             Row::Modes => "P".into(),
+            Row::Journey => "T".into(),
             Row::Weather(_) => "W".into(),
             Row::Radio(Radio::Wifi) | Row::Switch(Radio::Wifi, _) => "W".into(),
             Row::Radio(_) | Row::Switch(..) => "B".into(),
@@ -871,8 +877,9 @@ impl Launcher {
         // in a conversation AXEL comes first, but never before an app called by its name, or a sum
         let power = crate::power::called(&q);
         let modes = crate::mode::called(&q);
+        let journey = crate::journey::called(&q);
         let called = radio::called(&q);
-        let named = scored.first().is_some_and(|(s, _)| *s <= 1) || !rows.is_empty() || power.is_some() || called.is_some() || modes;
+        let named = scored.first().is_some_and(|(s, _)| *s <= 1) || !rows.is_empty() || power.is_some() || called.is_some() || modes || journey;
         // nothing typed: every app (the list scrolls); something typed: the best few, so AXEL and files stay near
         let apps = if q.is_empty() { usize::MAX } else if self.files.is_empty() { MAX_APPS } else { MAX_APPS - 2 };
         rows.extend(scored.into_iter().take(apps).map(|(_, a)| Row::App(a.clone())));
@@ -880,6 +887,9 @@ impl Launcher {
         rows.extend(power.map(|p| Row::Power(p, false)));
         if modes {
             rows.push(Row::Modes);
+        }
+        if journey {
+            rows.insert(0, Row::Journey);
         }
         // a whole sentence is for AXEL, before the store's guesses
         let sentence = !named && !self.axel_first && q.split_whitespace().count() >= 3;
@@ -1186,6 +1196,9 @@ impl Desk {
                 self.weather.changed();
             }
             Some(Row::Mode(m, _)) => self.mode_chosen(m),
+            Some(Row::Journey) => {
+                self.journey();
+            }
             Some(Row::Modes) => {
                 if !self.toggle_modes() {
                     self.say("This PC has no power modes to choose");

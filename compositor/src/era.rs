@@ -475,7 +475,8 @@ impl Art {
     }
 
     /// The theme's road in `area` (pixels), front to back.
-    pub fn scene(&mut self, r: &mut GlesRenderer, area: Rect, s: &Scene, out: &mut Vec<CockpitElement>) {
+    /// `sign`: how far ahead the sign of the drive through time stands (0: none).
+    pub fn scene(&mut self, r: &mut GlesRenderer, area: Rect, s: &Scene, sign: f32, out: &mut Vec<CockpitElement>) {
         let e = now();
         if e == 0 || area.size.w <= 0 || area.size.h <= 0 {
             return;
@@ -528,6 +529,17 @@ impl Art {
                     }
                     things.push(Thing { v, name: art(t.name), at: (sx(x - wide / 2.0), sy(foot - tall), wide * h, tall * h), a });
                 }
+            }
+        }
+        if let Some((tw, th, _)) = (sign > 0.0).then(|| size_of(&art("sign"))).flatten() {
+            let v = 2.6 / sign.max(0.01) - 0.012;
+            if (0.016..=2.4).contains(&v) {
+                let tall = 0.95 * v;
+                let wide = tall * tw as f32 / th as f32;
+                let x = middle(road, v) + 1.5 * halfw(road, v) + wide * 0.35;
+                let foot = p.hz + v * (1.0 - p.hz);
+                let a = ((v - 0.016) / 0.02).clamp(0.0, 1.0);
+                things.push(Thing { v, name: art("sign"), at: (sx(x - wide / 2.0), sy(foot - tall), wide * h, tall * h), a });
             }
         }
         if let Some((cw, ch, _)) = size_of(&art("car")) {

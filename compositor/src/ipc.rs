@@ -103,6 +103,7 @@ impl Desk {
                 self.config.resume = arg == "on";
                 self.config.save();
             }
+            "journey" => return self.journey().into(),
             "theme" if arg.is_empty() => return self.config.theme.clone(),
             "theme" if crate::era::known(arg) => self.set_theme(arg),
             "theme" => return "error: today, 1900, 1910 or 1920".into(),

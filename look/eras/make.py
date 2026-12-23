@@ -124,6 +124,24 @@ def y1920():
     art(E, "panel", 300, 300, stepped(1.5, 1.5, 297, 297, 11, "#0e1518", gold, 2.2) + stepped(8, 8, 284, 284, 11, "none", gold, .7), 2)
     art(E, "panel_s", 80, 80, stepped(1, 1, 78, 78, 5, "#0e1518", gold, 1.8))
 
+# ---- the sign that comes up on the road when driving through time: the next year, as signs were made then
+def sign(era):
+    if era == 1900:
+        b = (poly([(76, 300), (86, 300), (85, 60), (77, 60)], "url(#wood)") + rect(70, 52, 22, 6, "#43210f", 1)
+             + poly([(14, 64), (128, 64), (150, 92), (128, 120), (14, 120)], "#e9d3a2", 'stroke="#43210f" stroke-width="3"')
+             + poly([(20, 70), (125, 70), (142, 92), (125, 114), (20, 114)], "none", 'stroke="#8c2f1b" stroke-width="1.4"')
+             + txt(76, 106, "1910", 38, "#2c2418", "ElsieSwash", "middle"))
+    elif era == 1910:
+        b = (rect(76, 60, 9, 240, "#4f3e30") + rect(72, 296, 17, 4, "#2e241b")
+             + rect(16, 34, 128, 78, "#9e2f22", 5) + rect(21, 39, 118, 68, "#faf4e4", 3) + rect(25, 43, 110, 60, "none", 2, 'stroke="#1d1a16" stroke-width="1"')
+             + "".join(circ(x, y, 1.8, "#7d5a1c") for x in (21, 139) for y in (41, 105)) + txt(80, 92, "1920", 40, "#1d1a16", "Federo", "middle"))
+    else:
+        g = "#d9ae5f"
+        b = (rect(76, 70, 8, 230, "url(#brass)") + poly([(66, 300), (94, 300), (88, 284), (72, 284)], "url(#brass)")
+             + stepped(8, 22, 144, 74, 7, "#0e1518", g, 2.4) + stepped(14, 28, 132, 62, 6, "none", g, .8)
+             + txt(80, 72, "TODAY", 30, g, "Limelight", "middle"))
+    art(era, "sign", 160, 300, b, 2)
+
 # ---- the car's dashboard, over the road: a board as wide as the screen, 215 high, and what is on it
 CAB = 215
 def bigdial(era, name, label, sub, face_, ink, font, num, red=None):
@@ -229,7 +247,7 @@ def lock(era, sc):
 def card(era, sc, da): art(era, "card", W, H, sc() + window(era) + da(), .3)
 want = [int(a) for a in sys.argv[1:]] or [1900, 1910, 1920]
 for e, f, sc, da in ((1900, y1900, scene1900, dash1900), (1910, y1910, scene1910, dash1910), (1920, y1920, scene1920, dash1920)):
-    if e in want: f(); card(e, sc, da); lock(e, sc); {1900: cab1900, 1910: cab1910, 1920: cab1920}[e]()
+    if e in want: f(); sign(e); card(e, sc, da); lock(e, sc); {1900: cab1900, 1910: cab1910, 1920: cab1920}[e]()
 with ThreadPoolExecutor(4) as p: list(p.map(run, jobs))
 if len(want) == 3:
     with open(f"{OUT}/../era_art.rs", "w") as f:

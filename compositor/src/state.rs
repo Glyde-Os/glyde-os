@@ -91,6 +91,8 @@ pub struct Desk {
     pub chrome: Chrome,
     /// the period theme's pictures
     pub art: crate::era::Art,
+    /// on the drive through time
+    pub journey: Option<crate::journey::Journey>,
     /// Super in a real session; Alt when nested, because the host desktop keeps Super.
     pub mod_super: bool,
     /// Mod+Space: the app menu
@@ -264,6 +266,7 @@ impl Desk {
             scale: 1.0,
             chrome: Chrome::default(),
             art: Default::default(),
+            journey: None,
             mod_super,
             launcher: None,
             switcher: None,

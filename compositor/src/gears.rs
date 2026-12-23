@@ -49,9 +49,21 @@ impl Desk {
         if !crate::era::known(name) || self.config.theme == name {
             return;
         }
+        self.journey = None;
         self.config.theme = name.into();
         self.config.theme_road = true;
         self.config.save();
+        self.wear_theme(name);
+    }
+
+    /// A period for a while (the drive through time): worn, not saved.
+    pub fn visit_theme(&mut self, name: &str) {
+        self.config.theme = name.into();
+        self.config.theme_road = true;
+        self.wear_theme(name);
+    }
+
+    fn wear_theme(&mut self, name: &str) {
         crate::era::set(name);
         self.text.wear();
         self.relayout(self.layout.size);
