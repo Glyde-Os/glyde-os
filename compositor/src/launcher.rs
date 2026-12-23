@@ -39,6 +39,10 @@ pub enum Row {
     /// a Claude Code conversation
     Chat(crate::claude::Chat),
     NewChat,
+    /// a power mode, and whether it is the one on
+    Mode(crate::mode::Mode, bool),
+    /// "power mode" typed: the list of them
+    Modes,
     /// lock, sleep, log out...; true once it was asked to make sure
     Power(crate::power::Power, bool),
     /// the place whose weather the road shows ("": none)
@@ -90,6 +94,7 @@ impl Row {
             Row::Shot => "SCREEN",
             Row::Trip(_) => "TRIPS",
             Row::Power(..) => "POWER",
+            Row::Mode(..) | Row::Modes => "POWER MODE",
             Row::Weather(_) => "WEATHER",
             Row::Bind(..) => "KEYS",
             Row::Net(_) | Row::Join(..) | Row::Show(_) => "WI-FI",
@@ -113,6 +118,8 @@ impl Row {
             Row::Chat(c) => c.title.clone(),
             Row::NewChat => "New conversation".into(),
             Row::Power(p, _) => p.label().into(),
+            Row::Modes => "Power mode: saver, balanced, performance".into(),
+            Row::Mode(m, _) => format!("{}  \u{2014}  {}", m.label(), m.about()),
             Row::Radio(r) => radio_name(*r).into(),
             Row::Net(n) => n.ssid.clone(),
             Row::Device(d) => d.name.clone(),
@@ -178,6 +185,9 @@ impl Row {
             Row::Power(crate::power::Power::LogOut, _) => "Shift + E".into(),
             Row::Power(crate::power::Power::Lock, _) => "L".into(),
             Row::Power(..) => String::new(),
+            Row::Mode(_, true) => "on".into(),
+            Row::Mode(..) => "switch".into(),
+            Row::Modes => "open".into(),
             Row::Dnd(on) => if *on { "switch off" } else { "switch on" }.into(),
             Row::ClearAll(_) => "enter".into(),
             Row::Get(e, _) if e.from() == crate::store::Source::Arch => "get: Arch \u{00b7} password".into(),
@@ -199,6 +209,8 @@ impl Row {
             Row::Chat(_) => "C".into(),
             Row::NewChat => "+".into(),
             Row::Power(p, _) => p.badge().into(),
+            Row::Mode(m, _) => m.badge().into(),
+            Row::Modes => "P".into(),
             Row::Weather(_) => "W".into(),
             Row::Radio(Radio::Wifi) | Row::Switch(Radio::Wifi, _) => "W".into(),
             Row::Radio(_) | Row::Switch(..) => "B".into(),
@@ -244,6 +256,8 @@ pub struct Launcher {
     pub claude: Option<Vec<crate::claude::Chat>>,
     /// the power list instead of everything else
     pub power: bool,
+    /// the power modes instead of everything else: the ones this PC has, the one on, the battery
+    pub modes: Option<(Vec<crate::mode::Mode>, Option<crate::mode::Mode>, String)>,
     /// every message kept, and do not disturb (Mod+M): what it is now
     pub messages: Option<bool>,
     /// Wi-Fi or Bluetooth instead of everything else, and what was seen
@@ -584,6 +598,12 @@ impl Launcher {
         l
     }
 
+    pub fn open_modes(have: Vec<crate::mode::Mode>, on: Option<crate::mode::Mode>, battery: String) -> Self {
+        let mut l = Self { modes: Some((have, on, battery)), ..Default::default() };
+        l.filter();
+        l
+    }
+
     pub fn open_radio(radio: Radio) -> Self {
         let mut l = Self { radio: Some(radio), ..Default::default() };
         l.filter();
@@ -592,13 +612,16 @@ impl Launcher {
 
     /// The drive line itself, not one of its lists.
     pub fn plain(&self) -> bool {
-        self.claude.is_none() && !self.power && self.radio.is_none() && self.messages.is_none()
+        self.claude.is_none() && !self.power && self.modes.is_none() && self.radio.is_none() && self.messages.is_none()
     }
 
     /// What the empty line asks.
     pub fn prompt(&self) -> String {
         if self.power {
             return "Lock, sleep, log out, restart, shut down".into();
+        }
+        if let Some((_, _, battery)) = &self.modes {
+            return if battery.is_empty() { "Power mode?".into() } else { format!("{battery}. Power mode?") };
         }
         match (&self.secret, &self.pairing) {
             (Some(n), _) => return format!("Password for {}", n.ssid),
@@ -729,6 +752,12 @@ impl Launcher {
             self.selected = 0;
             return;
         }
+        if let Some((have, on, _)) = &self.modes {
+            let hit = |m: &&crate::mode::Mode| q.is_empty() || m.label().to_lowercase().contains(&q);
+            self.rows = have.iter().filter(hit).map(|m| Row::Mode(*m, Some(*m) == *on)).collect();
+            self.selected = self.rows.iter().position(|r| matches!(r, Row::Mode(_, true))).unwrap_or(0);
+            return;
+        }
         if let Some(dnd) = self.messages {
             let hit = |n: &&crate::notify::Note| q.is_empty() || n.line().to_lowercase().contains(&q);
             self.rows = vec![Row::Dnd(dnd)];
@@ -837,13 +866,17 @@ impl Launcher {
         scored.sort_by_key(|(s, _)| *s);
         // in a conversation AXEL comes first, but never before an app called by its name, or a sum
         let power = crate::power::called(&q);
+        let modes = crate::mode::called(&q);
         let called = radio::called(&q);
-        let named = scored.first().is_some_and(|(s, _)| *s <= 1) || !rows.is_empty() || power.is_some() || called.is_some();
+        let named = scored.first().is_some_and(|(s, _)| *s <= 1) || !rows.is_empty() || power.is_some() || called.is_some() || modes;
         // nothing typed: every app (the list scrolls); something typed: the best few, so AXEL and files stay near
         let apps = if q.is_empty() { usize::MAX } else if self.files.is_empty() { MAX_APPS } else { MAX_APPS - 2 };
         rows.extend(scored.into_iter().take(apps).map(|(_, a)| Row::App(a.clone())));
         rows.extend(called.map(Row::Radio));
         rows.extend(power.map(|p| Row::Power(p, false)));
+        if modes {
+            rows.push(Row::Modes);
+        }
         // a whole sentence is for AXEL, before the store's guesses
         let sentence = !named && !self.axel_first && q.split_whitespace().count() >= 3;
         if sentence {
@@ -1147,6 +1180,12 @@ impl Desk {
                 self.config.weather = w;
                 self.config.save();
                 self.weather.changed();
+            }
+            Some(Row::Mode(m, _)) => self.mode_chosen(m),
+            Some(Row::Modes) => {
+                if !self.toggle_modes() {
+                    self.say("This PC has no power modes to choose");
+                }
             }
             Some(Row::Power(p, sure)) => {
                 if p.closes_apps() && !sure {

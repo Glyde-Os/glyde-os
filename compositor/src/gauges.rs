@@ -387,17 +387,8 @@ impl Desk {
         let text = match g {
             Gauge::Clock => return self.toggle_calendar(),
             Gauge::Vol => return self.toggle_mute(),
-            Gauge::Bat => {
-                let status = std::fs::read_dir("/sys/class/power_supply")
-                    .ok()
-                    .into_iter()
-                    .flatten()
-                    .flatten()
-                    .find(|e| e.file_name().to_string_lossy().starts_with("BAT"))
-                    .and_then(|e| std::fs::read_to_string(e.path().join("status")).ok())
-                    .unwrap_or_default();
-                format!("Battery {}%, {}", pct(self.chrome.bat.unwrap_or(0.0)), status.trim().to_lowercase())
-            }
+            Gauge::Bat if self.toggle_modes() => return,
+            Gauge::Bat => self.battery_line(),
             // the networks around; nested, it is the outer desktop's business
             Gauge::Net if crate::nested().is_none() => return self.toggle_radio(crate::radio::Radio::Wifi),
             Gauge::Net => match self.chrome.net {
@@ -409,6 +400,24 @@ impl Desk {
             Gauge::Cpu => format!("Processor {}% busy", pct(self.chrome.cpu)),
         };
         self.say(&text);
+    }
+
+    /// "Battery 76%, discharging"
+    pub fn battery_line(&self) -> String {
+        let pct = |v: f32| (v * 100.0).round() as i32;
+        {
+            {
+                let status = std::fs::read_dir("/sys/class/power_supply")
+                    .ok()
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                    .find(|e| e.file_name().to_string_lossy().starts_with("BAT"))
+                    .and_then(|e| std::fs::read_to_string(e.path().join("status")).ok())
+                    .unwrap_or_default();
+                format!("Battery {}%, {}", pct(self.chrome.bat.unwrap_or(0.0)), status.trim().to_lowercase())
+            }
+        }
     }
 }
 

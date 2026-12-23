@@ -27,6 +27,7 @@ mod files;
 mod launcher;
 mod lock;
 mod music;
+mod mode;
 mod mpris;
 mod notify;
 mod past;

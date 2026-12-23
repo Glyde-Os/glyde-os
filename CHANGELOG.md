@@ -3,6 +3,11 @@
 Installed Glyde gets these through **Settings → Update**; log out and back in afterwards.
 Found a problem? Tell us in [Issues](../../issues).
 
+## 0.1.19 (23 December 2026)
+- **Choose the power mode from the battery.** Click the battery on the dash: power saver (the battery lasts longest), balanced, or performance (fastest). The one that's on is marked, and the battery's level is shown above. No password is asked.
+- On a PC without a battery, type *power mode* (or *power saver*, *performance*) in the drive line for the same list.
+- Only the modes the PC has are offered: some PCs and virtual machines have no performance mode.
+
 ## 0.1.18 (22 December 2026)
 - **Glyde Browser shows pages much sooner.** On nettiauto.com a list of cars appears in about 0.7 seconds instead of 3, and a car's page in 0.8 instead of 1.5. Blocking ads and cookie banners used to add about 28,000 hiding rules to every page and every frame in it; now only the rules a page can actually use are added, as it loads. Ads and cookie banners stay hidden just as before.
 - Pictures further down a page start loading earlier, so fewer empty boxes while you scroll.
