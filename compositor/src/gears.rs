@@ -518,7 +518,8 @@ impl Desk {
         self.show_current();
     }
 
-    /// Put gear `i` in the driver's seat (or swap seats if it is the passenger).
+    /// Put gear `i` in the seat that has the focus: the driver's, or with the focus on the right
+    /// the passenger's (choosing the passenger from the left swaps the seats).
     pub fn select(&mut self, i: usize) {
         if i >= self.gears.len() {
             return;
@@ -534,10 +535,15 @@ impl Desk {
             self.remember_seats();
             self.came_from = self.gears.get(self.current).cloned();
         }
-        if Some(i) == self.passenger {
+        if Some(i) == self.passenger && self.focus_right {
+            return;
+        } else if Some(i) == self.passenger {
             self.passenger = Some(self.current);
             self.current = i;
             self.focus_right = false;
+        } else if self.passenger.is_some() && self.focus_right && i != self.current {
+            // the right seat has the focus: the app chosen sits there, the left one stays
+            self.passenger = Some(i);
         } else if i == self.current {
             if self.focus_right {
                 self.focus_right = false;

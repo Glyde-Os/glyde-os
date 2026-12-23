@@ -187,6 +187,14 @@ impl Desk {
                 self.gauge_clicked(g);
             }
             "spawn" if !arg.is_empty() => self.spawn_shell(arg),
+            "passenger" => self.toggle_passenger(),
+            "other-seat" => self.other_seat(),
+            "seats" => {
+                let name = |i: usize| self.gears.get(i).map(crate::cockpit::window_app_id).unwrap_or_default();
+                let right = self.passenger.map(name).unwrap_or_else(|| "-".into());
+                let focus = if self.passenger.is_some() && self.focus_right { "right" } else { "left" };
+                return format!("left {}, right {right}, focus {focus}", name(self.current));
+            }
             "next" => self.shift(1),
             "prev" => self.shift(-1),
             "gear" => match arg.parse::<usize>() {
