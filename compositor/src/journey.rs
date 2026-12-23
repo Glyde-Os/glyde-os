@@ -24,13 +24,13 @@ use smithay::{
 use crate::{render::CockpitElement, Desk};
 
 /// How long one period fades into the next.
-const FADE: Duration = Duration::from_millis(1800);
+const FADE: Duration = Duration::from_millis(1500);
 /// How far ahead the sign stands when it comes up (road units; the car goes 2.4 a second at rest).
-const SIGN_FROM: f32 = 62.0;
+const SIGN_FROM: f32 = 50.0;
 /// It is passed: the next period begins.
 const SIGN_PASSED: f32 = 2.3;
 /// The road's speed on the way (0..1).
-const SPEED: f32 = 0.55;
+const SPEED: f32 = 0.4;
 
 pub struct Journey {
     /// the periods still ahead
@@ -149,16 +149,26 @@ impl Desk {
         self.journey_title(out);
         let Some((buf, t)) = self.journey.as_ref().and_then(|j| j.fade.as_ref()) else { return };
         let p = (t.elapsed().as_secs_f32() / FADE.as_secs_f32()).clamp(0.0, 1.0);
-        // slow at first, so the eye sees the change begin
-        let a = 1.0 - p * p * (3.0 - 2.0 * p);
-        if a <= 0.0 {
-            return;
+        let p = p * p * (3.0 - 2.0 * p);
+        // a wipe from the right, where the sign went by: the period before is left of a soft edge
+        let (w, h) = (self.pixels.w as f64, self.pixels.h as f64);
+        let soft = (w * 0.14).round();
+        let edge = (w + soft) * (1.0 - p as f64);
+        const STRIPS: usize = 24;
+        let mut put = |x0: f64, x1: f64, a: f32| {
+            let (x0, x1) = (x0.clamp(0.0, w).round(), x1.clamp(0.0, w).round());
+            if x1 - x0 < 1.0 || a <= 0.0 {
+                return;
+            }
+            let src = Rectangle::new((x0, 0.0).into(), (x1 - x0, h).into());
+            let e = TextureRenderElement::from_texture_buffer(Point::from((x0, 0.0)), buf, (a < 1.0).then_some(a), Some(src), Some(((x1 - x0) as i32, h as i32).into()), Kind::Unspecified);
+            out.insert(0, CockpitElement::Wall(e));
+        };
+        put(0.0, edge - soft, 1.0);
+        for i in 0..STRIPS {
+            let (x0, x1) = (edge - soft + soft * i as f64 / STRIPS as f64, edge - soft + soft * (i + 1) as f64 / STRIPS as f64);
+            put(x0, x1, 1.0 - (i as f32 + 0.5) / STRIPS as f32);
         }
-        let at = Point::from((0.0, 0.0));
-        let size = (self.pixels.w, self.pixels.h);
-        let src = Rectangle::from_size((size.0 as f64, size.1 as f64).into());
-        let e = TextureRenderElement::from_texture_buffer(at, buf, Some(a), Some(src), Some(size.into()), Kind::Unspecified);
-        out.insert(0, CockpitElement::Wall(e));
     }
 
     /// The year reached, large, in its own letters: comes in as the fade ends, goes after a while.

@@ -366,7 +366,7 @@ impl Desk {
     /// How far apart its pictures are: 30 a second (the road moves slowly, and that halves the
     /// work), every frame only while something quick happens (the start, a car overtaking).
     fn wall_every(&self) -> Duration {
-        let quick = self.ignition.running() || self.drive.scene.pass >= 0.0;
+        let quick = self.ignition.running() || self.drive.scene.pass >= 0.0 || self.journey.is_some();
         let every = if quick { Duration::ZERO } else { Duration::from_millis(33) };
         // a slow machine: never more than a third of its time for the picture
         every.max(self.perf.wall_pause())
