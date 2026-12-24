@@ -3,6 +3,9 @@
 Installed Glyde gets these through **Settings → Update**; log out and back in afterwards.
 Found a problem? Tell us in [Issues](../../issues).
 
+## 0.1.22 (24 December 2026)
+- **Glyde Browser has a new icon:** the blue G in a ring, the same as the Glyde OS logo.
+
 ## 0.1.21 (24 December 2026)
 - **A new logo.** Glyde OS has a new logo, a blue G in a ring, and a banner: "the night drive desktop". The terminal's greeting shows the new logo.
 - **Cyan is the starting colour** for new installs, to match the logo. Your own colour stays as you chose it; Settings > Look has all twelve.
