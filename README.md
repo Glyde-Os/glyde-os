@@ -1,4 +1,4 @@
-<p align="center"><img src="look/logo/glyde-mark-red.svg" width="160" alt="Glyde logo: a road at night towards a red sun"></p>
+<p align="center"><img src="look/logo/glyde-banner-wide.jpg" alt="Glyde OS: the night drive desktop. Arch-based Linux, cockpit desktop"></p>
 
 # Glyde OS
 
