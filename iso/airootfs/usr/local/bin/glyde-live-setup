@@ -8,7 +8,7 @@ mkdir -p "$C"
 cat > "$C/glyde.conf" <<CONF
 # the live USB
 wallpaper = live:drive
-accent = red
+accent = cyan
 resume = off
 updates = off
 lock_after = 0

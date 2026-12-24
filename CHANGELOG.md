@@ -3,6 +3,10 @@
 Installed Glyde gets these through **Settings → Update**; log out and back in afterwards.
 Found a problem? Tell us in [Issues](../../issues).
 
+## 0.1.21 (24 December 2026)
+- **A new logo.** Glyde OS has a new logo, a blue G in a ring, and a banner: "the night drive desktop". The terminal's greeting shows the new logo.
+- **Cyan is the starting colour** for new installs, to match the logo. Your own colour stays as you chose it; Settings > Look has all twelve.
+
 ## 0.1.20 (24 December 2026)
 - **Put any open app on the side you want.** With two apps side by side, the app you choose now comes to the side that has the focus. Click the right side (or press Super + O), then click an app on the dash or press Super and its number: it comes to the right, and the left one stays. Before, a chosen app always took the left side.
 
