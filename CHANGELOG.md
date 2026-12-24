@@ -3,6 +3,9 @@
 Installed Glyde gets these through **Settings → Update**; log out and back in afterwards.
 Found a problem? Tell us in [Issues](../../issues).
 
+## 0.1.20 (24 December 2026)
+- **Put any open app on the side you want.** With two apps side by side, the app you choose now comes to the side that has the focus. Click the right side (or press Super + O), then click an app on the dash or press Super and its number: it comes to the right, and the left one stays. Before, a chosen app always took the left side.
+
 ## 0.1.19 (23 December 2026)
 - **Choose the power mode from the battery.** Click the battery on the dash: power saver (the battery lasts longest), balanced, or performance (fastest). The one that's on is marked, and the battery's level is shown above. No password is asked.
 - On a PC without a battery, type *power mode* (or *power saver*, *performance*) in the drive line for the same list.
