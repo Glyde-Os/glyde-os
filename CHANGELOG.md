@@ -4,6 +4,7 @@ Installed Glyde gets these through **Settings → Update**; log out and back in 
 Found a problem? Tell us in [Issues](../../issues).
 
 ## 0.1.22 (24 December 2026)
+- **The drive line shows each app's own icon** instead of its first letter: Firefox's fox, the Files folder, and so on. An app without an icon still gets its letter.
 - **Glyde Browser has a new icon:** the blue G in a ring, the same as the Glyde OS logo.
 
 ## 0.1.21 (24 December 2026)

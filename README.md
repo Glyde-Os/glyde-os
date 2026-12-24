@@ -23,7 +23,7 @@ Website: **https://glyde-os.github.io** · Video: **[what Glyde can do, 6 minute
 > **Status: early (0.1).** Used daily, installed fresh on real laptops and tested in virtual machines. Expect rough edges, and please
 > report what you find in [Issues](../../issues).
 
-**Newest update: 0.1.22** (24 December 2026): a new logo, a blue G in a ring, in the terminal's greeting and as Glyde Browser's icon. Already have Glyde? Get it from **Settings > Update**. [Every change](CHANGELOG.md).
+**Newest update: 0.1.22** (24 December 2026): a new logo, a blue G in a ring, in the terminal's greeting and as Glyde Browser's icon; and the drive line shows each app's own icon. Already have Glyde? Get it from **Settings > Update**. [Every change](CHANGELOG.md).
 
 ## What it needs
 

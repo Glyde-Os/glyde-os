@@ -727,6 +727,8 @@ pub struct View<'a> {
     pub names: &'a [String],
     /// per gear: its app id when its icon is ready to draw
     pub icons: &'a [Option<String>],
+    /// per launcher row: its app's icon when it is ready to draw
+    pub row_icons: &'a [Option<String>],
     /// signs beside the road: the middle of each panel and its width (pixels), its time and words
     pub signs: Vec<((f32, f32), f32, String, String)>,
     /// the focused app's own title, for the dash
@@ -902,8 +904,14 @@ pub fn paint(chrome: &Chrome, text: &Text, v: &View, t: f32) -> Vec<(Draw, f32)>
                 };
                 f.label(label, r.loc.x + 48, yc, 13.0, col, Face::Ui, Align::Left);
                 let badge = Rect::new((r.loc.x + 10, yc - 13).into(), (26, 26).into());
-                f.label(row.badge(), badge.loc.x + 13, yc, 12.0, if on { t_red() } else { T_DIM }, Face::Ui, Align::Center);
-                f.push(Draw::Round(badge, 7, if on { red_dim() } else { GLASS2 }));
+                match v.row_icons.get(i).and_then(|a| a.as_ref()) {
+                    // the app's own icon
+                    Some(icon) => f.push_a(Draw::Icon(icon.clone(), badge), if on { 1.0 } else { 0.85 }),
+                    None => {
+                        f.label(row.badge(), badge.loc.x + 13, yc, 12.0, if on { t_red() } else { T_DIM }, Face::Ui, Align::Center);
+                        f.push(Draw::Round(badge, 7, if on { red_dim() } else { GLASS2 }));
+                    }
+                }
                 if on {
                     f.push(Draw::Round(*r, 8, sel_bg()));
                 }

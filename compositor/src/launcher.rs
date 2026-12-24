@@ -13,6 +13,8 @@ pub const SHOWN: usize = 8;
 #[derive(Clone, Debug)]
 pub struct App {
     pub name: String,
+    /// the Icon= of its .desktop file (a name in the icon theme, or a path)
+    pub icon: String,
     exec: String,
     terminal: bool,
     /// lowercased name + generic name + keywords, for matching
@@ -197,6 +199,14 @@ impl Row {
         }
     }
     /// One letter for the row's little icon tile.
+    /// An app's own icon (its Icon= name), drawn in place of the letter once it is found.
+    pub fn icon(&self) -> Option<&str> {
+        match self {
+            Row::App(a) if !a.icon.is_empty() => Some(&a.icon),
+            _ => None,
+        }
+    }
+
     pub fn badge(&self) -> String {
         match self {
             Row::Answer(_) => "=".into(),
@@ -348,7 +358,7 @@ fn app_dirs() -> Vec<PathBuf> {
 }
 
 fn parse(text: &str) -> Option<App> {
-    let (mut name, mut exec, mut generic, mut keywords) = (None, None, String::new(), String::new());
+    let (mut name, mut exec, mut generic, mut keywords, mut icon) = (None, None, String::new(), String::new(), String::new());
     let (mut terminal, mut hidden, mut in_entry, mut is_app) = (false, false, false, false);
     for line in text.lines() {
         let line = line.trim();
@@ -365,6 +375,7 @@ fn parse(text: &str) -> Option<App> {
             "GenericName" => generic = v.to_lowercase(),
             "Keywords" => keywords = v.to_lowercase().replace(';', " "),
             "Exec" => exec = Some(v.trim().to_string()),
+            "Icon" => icon = v.trim().to_string(),
             "Terminal" => terminal = v.trim() == "true",
             "NoDisplay" | "Hidden" => hidden |= v.trim() == "true",
             "Type" => is_app = v.trim() == "Application",
@@ -383,7 +394,7 @@ fn parse(text: &str) -> Option<App> {
         .join(" ")
         .replace("%%", "%");
     let words = format!("{} {generic} {keywords}", name.to_lowercase());
-    Some(App { name, exec, terminal, words })
+    Some(App { name, icon, exec, terminal, words })
 }
 
 /// "open notes", "start notes": the part after the first word.
@@ -569,6 +580,7 @@ impl Launcher {
             apps.retain(|a| a.name != "Claude Code");
             apps.push(App {
                 name: "Claude Code".into(),
+                icon: String::new(),
                 exec: format!("'{}'", cli.display()),
                 terminal: true,
                 words: "claude code ai assistant anthropic programming chat".into(),
@@ -1274,7 +1286,7 @@ mod tests {
 
     #[test]
     fn open_an_app() {
-        let app = |name: &str| App { name: name.into(), exec: name.into(), terminal: false, words: String::new() };
+        let app = |name: &str| App { name: name.into(), icon: String::new(), exec: name.into(), terminal: false, words: String::new() };
         let rows = |q: &str| {
             let mut l = Launcher { query: q.into(), apps: vec![app("Glyde Music"), app("Glyde Notes")], ..Default::default() };
             l.filter();
@@ -1293,7 +1305,7 @@ mod tests {
 
     #[test]
     fn apps_by_name() {
-        let app = |name: &str, exec: &str, terminal| App { name: name.into(), exec: exec.into(), terminal, words: String::new() };
+        let app = |name: &str, exec: &str, terminal| App { name: name.into(), icon: String::new(), exec: exec.into(), terminal, words: String::new() };
         let apps = [
             app("Glyde Music", "glyde-music", false),
             app("Glyde Notes", "glyde-notes", false),

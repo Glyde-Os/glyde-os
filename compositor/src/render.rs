@@ -143,6 +143,20 @@ impl Desk {
         self.drawn_names = names.clone();
         let ids: Vec<String> = self.gears.iter().map(cockpit::window_app_id).collect();
         let icons: Vec<Option<String>> = ids.into_iter().map(|a| self.icons.want(&a).then_some(a)).collect();
+        // the launcher's apps: the icons of the rows in sight (and a few after), looked for as they come
+        let row_icons: Vec<Option<String>> = match self.launcher.as_ref() {
+            Some(l) => {
+                let top = l.view();
+                let shown = top..top + crate::launcher::SHOWN + 4;
+                let keys: Vec<(usize, String)> = l.rows.iter().enumerate().filter(|(i, _)| shown.contains(i)).filter_map(|(i, r)| Some((i, r.icon()?.to_string()))).collect();
+                let mut out = vec![None; l.rows.len()];
+                for (i, k) in keys {
+                    out[i] = self.icons.want(&k).then_some(k);
+                }
+                out
+            }
+            None => Vec::new(),
+        };
         let message = self
             .message
             .as_ref()
@@ -152,6 +166,7 @@ impl Desk {
             layout: &self.layout,
             names: &names,
             icons: &icons,
+            row_icons: &row_icons,
             signs: {
                 let size = (self.layout.size.w as f32, self.layout.size.h as f32);
                 self.agenda
