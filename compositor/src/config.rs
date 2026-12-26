@@ -64,7 +64,7 @@ pub struct Config {
 
 impl Default for Config {
     fn default() -> Self {
-        Self { wallpaper: Wall::Live("drive".into()), theme: "today".into(), theme_road: true, accent: "red".into(), mod_key: "auto".into(), keyboard: String::new(), lock_after: 10, lock: "auto".into(), screen_off: 15, ignition: true, dashboard: false, dash_top: false, dash_clear: false, axel_voice: "always".into(), dnd: false, music: true, weather: String::new(), screens: "mirror".into(), scale: "auto".into(), dress: true, updates: true, binds: crate::binds::defaults(), calendar: String::new(), resume: true, brain: String::new(), split: crate::cockpit::SPLIT }
+        Self { wallpaper: Wall::Live("drive".into()), theme: "today".into(), theme_road: true, accent: "cyan".into(), mod_key: "auto".into(), keyboard: String::new(), lock_after: 10, lock: "auto".into(), screen_off: 15, ignition: true, dashboard: false, dash_top: false, dash_clear: false, axel_voice: "always".into(), dnd: false, music: true, weather: String::new(), screens: "mirror".into(), scale: "auto".into(), dress: true, updates: true, binds: crate::binds::defaults(), calendar: String::new(), resume: true, brain: String::new(), split: crate::cockpit::SPLIT }
     }
 }
 

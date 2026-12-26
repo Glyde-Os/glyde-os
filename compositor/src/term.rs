@@ -94,8 +94,8 @@ fn period(ini: String, a: [f32; 3]) -> String {
     ini.lines().map(line).collect::<Vec<_>>().join("\n") + "\n"
 }
 
-/// Glyde's logo (look/logo): the road into the accent's sun, and the word
-const LOGO_SVG: &str = include_str!("../../look/logo/glyde-logo.svg");
+/// Glyde's logo (look/logo/glyde-badge.png): the blue G in its ring
+const LOGO_PNG: &[u8] = include_bytes!("../../look/logo/glyde-badge.png");
 
 /// The picture's width: 21 columns of foot's text (12 pt: about 10 pixels a column, 23 a line).
 /// fastfetch would scale a picture by its own idea of a column, which isn't foot's, so the
@@ -104,23 +104,23 @@ const LOGO_PX: u32 = 210;
 const LOGO_COLS: u32 = 22;
 const LOGO_ROWS: u32 = 12;
 
-/// The logo as sixel in the accent (kept: drawn again only for another accent).
+/// The logo as sixel, on the terminal's own black (kept: made once).
 fn logo_sixel() -> Option<PathBuf> {
-    let a = hex(crate::cockpit::accent_rgb());
     let d = dir();
-    let six = d.join(format!("logo3-{a}{}.sixel", if crate::era::on() { "-theme" } else { "" }));
+    // on the period paper when a theme is worn, else on the terminal's own black
+    let paper = if crate::era::on() { format!("#{:06x}", crate::era::look().glass) } else { "#0f0f12".into() };
+    let six = d.join(format!("logo3{}.sixel", if crate::era::on() { "-theme" } else { "" }));
     if six.is_file() {
         return Some(six);
     }
-    let png = d.join("logo.png");
-    let svg = d.join("logo.svg");
-    let drawn = LOGO_SVG.replace("ACCENT", &format!("#{a}"));
-    std::fs::write(&svg, if crate::era::on() { crate::era::recolour(&drawn) } else { drawn }).ok()?;
-    let paper = format!("#{:06x}", crate::era::look().glass);
-    let ok = std::process::Command::new("rsvg-convert").args(["-w", &LOGO_PX.to_string(), "--background-color", &paper, "-o"]).arg(&png).arg(&svg).status().is_ok_and(|s| s.success());
-    // (a sixel is strips of six rows: a last one half used would be black below)
-    let full = format!("{LOGO_PX}x{}", image::image_dimensions(&png).map_or(LOGO_PX, |d| d.1).div_ceil(6) * 6);
-    let ok = ok && std::process::Command::new("magick").arg(&png).args(["-background", &paper, "-gravity", "north", "-extent", &full]).arg("+dither").arg(format!("sixel:{}", six.display())).status().is_ok_and(|s| s.success());
+    let png = d.join("logo-badge.png");
+    std::fs::write(&png, LOGO_PNG).ok()?;
+    let ok = std::process::Command::new("magick")
+        .arg(&png)
+        .args(["-resize", &format!("{LOGO_PX}x{LOGO_PX}"), "-background", &paper, "-flatten", "+dither"])
+        .arg(format!("sixel:{}", six.display()))
+        .status()
+        .is_ok_and(|s| s.success());
     ok.then_some(six)
 }
 

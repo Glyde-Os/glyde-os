@@ -239,7 +239,7 @@ class Window(Adw.ApplicationWindow):
         self.probe = None
         self.disk = None
         self.mode = "erase"
-        self.accent = "red"
+        self.accent = "cyan"
         self.installing = False
         self.zone_touched = False
 
