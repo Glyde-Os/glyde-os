@@ -121,6 +121,9 @@
 #TabsToolbar .titlebar-spacer, #sidebar-button, #unified-extensions-button, #firefox-view-button { display: none !important; }
 #TabsToolbar > .toolbar-items { align-items: center; }
 
+/* The passenger seat's button: Firefox's side-by-side picture */
+#glyde-seat-button { list-style-image: url("chrome://browser/skin/split-view-right-16.svg"); }
+
 /* Mirrors and AXEL buttons: words, like Classic's */
 #glyde-mirrors-button .toolbarbutton-icon, #glyde-axel-button .toolbarbutton-icon { display: none !important; }
 #glyde-mirrors-button .toolbarbutton-text, #glyde-axel-button .toolbarbutton-text {
