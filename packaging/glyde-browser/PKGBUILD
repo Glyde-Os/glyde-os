@@ -5,7 +5,7 @@
 pkgname=glyde-browser
 _ffver=162.0.2
 pkgver=$_ffver
-pkgrel=9
+pkgrel=10
 _ublock=1.78.2
 pkgdesc="Glyde OS's web browser: fast, private and safe, built from Firefox"
 url="https://glyde-os.github.io/"
