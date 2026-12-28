@@ -1,0 +1,212 @@
+# Glyde Browser: Glyde OS's own build of Mozilla Firefox, with Glyde's name, privacy settings
+# and uBlock Origin. Based on Arch Linux's firefox package (heftig and contributors).
+# Firefox is a trademark of the Mozilla Foundation; Glyde Browser is not Firefox.
+
+pkgname=glyde-browser
+_ffver=162.0.2
+pkgver=$_ffver
+pkgrel=8
+_ublock=1.78.2
+pkgdesc="Glyde OS's web browser: fast, private and safe, built from Firefox"
+url="https://glyde-os.github.io/"
+arch=(x86_64)
+license=(MPL-2.0 GPL-3.0-or-later)
+depends=(
+  alsa-lib at-spi2-core bash cairo dbus ffmpeg fontconfig freetype2 gdk-pixbuf2 glib2 glibc gtk3
+  hicolor-icon-theme libgcc libpulse libstdc++ libx11 libxcb libxcomposite libxdamage libxext
+  libxfixes libxrandr libxss libxt mime-types nspr nss pango ttf-font
+)
+makedepends=(
+  cbindgen clang diffutils firefox-pgo-data imake jack librsvg lld llvm mesa nasm nodejs
+  onnxruntime python rust unzip wasi-compiler-rt wasi-libc wasi-libc++ wasi-libc++abi yasm zip
+)
+optdepends=(
+  'hunspell-dictionary: Spell checking'
+  'libnotify: Notification integration'
+  'speech-dispatcher: Text-to-Speech'
+  'xdg-desktop-portal: Screensharing with Wayland'
+)
+options=(!emptydirs !lto !makeflags !debug)
+source=(
+  https://archive.mozilla.org/pub/firefox/releases/$_ffver/source/firefox-$_ffver.source.tar.xz{,.asc}
+  # Fix SIGILL on CPUs without SSE4.1 (from Arch)
+  0002-Update-aho-corasick-to-1.1.5.patch
+  "uBlock0@raymondhill.net.xpi::https://addons.mozilla.org/firefox/downloads/file/5456990/ublock_origin-$_ublock.xpi"
+  glyde.cfg
+  local-settings.js
+  policies.json
+  glyde-browser.desktop
+  glyde-browser.svg
+)
+noextract=(uBlock0@raymondhill.net.xpi)
+validpgpkeys=(
+  # Mozilla Software Releases <release@mozilla.com>
+  14F26682D0916CDD81E37B6D61B7B526D98F0353
+)
+sha256sums=('179f6e2001555ac363f766f7cd1d846799e134b45f27edf870491ad776fd33e9'
+            'SKIP'
+            'e0be7edaca0a3595b6cdfab7299960f529531c09e52dd434bc3c4fd8d7eeb593'
+            '8e2ab7a53250b3543318fe5bf98c5017333296b5d24d6070add67142818d10fe'
+            'SKIP'
+            'SKIP'
+            'SKIP'
+            'SKIP'
+            'SKIP')
+
+prepare() {
+  # Keep source paths the same as Arch's, so its PGO profile fits
+  rm -rf firefox
+  mv firefox-$_ffver firefox
+  mkdir -p mozbuild
+  cd firefox
+
+  echo "Applying 0002-Update-aho-corasick-to-1.1.5.patch..."
+  patch -Np1 < ../0002-Update-aho-corasick-to-1.1.5.patch
+
+  # Glyde's own profile folder (~/.glyde-browser), apart from Firefox's
+  echo 'imply_option("MOZ_APP_PROFILE", "glyde-browser")' >> browser/moz.configure
+  # Sites see an ordinary Firefox (some refuse or break for browsers they don't know)
+  echo 'imply_option("MOZ_APP_UA_NAME", "Firefox")' >> browser/moz.configure
+
+  # Glyde's name and icons, over Firefox's unbranded ones
+  local b=browser/branding/glyde
+  cp -a browser/branding/unofficial $b
+  cp -a "$startdir/branding/." $b/
+  local i
+  for i in 16 22 24 32 48 64 128 256; do
+    rsvg-convert -w $i -h $i ../glyde-browser.svg -o $b/default$i.png
+  done
+  rsvg-convert -w 192 -h 192 ../glyde-browser.svg -o $b/content/about-logo.png
+  rsvg-convert -w 384 -h 384 ../glyde-browser.svg -o $b/content/about-logo@2x.png
+  cp $b/content/about-logo.png $b/content/about-logo-private.png
+  cp $b/content/about-logo@2x.png $b/content/about-logo-private@2x.png
+  rsvg-convert -w 300 -h 300 ../glyde-browser.svg -o $b/content/about.png
+  cp ../glyde-browser.svg $b/content/about-logo.svg
+  local word
+  for word in about-wordmark firefox-wordmark; do
+    cat > $b/content/$word.svg <<'END'
+<svg xmlns="http://www.w3.org/2000/svg" width="172" height="42" viewBox="0 0 172 42"><text x="0" y="31" font-family="sans-serif" font-size="27" font-weight="700" fill="context-fill">Glyde Browser</text></svg>
+END
+  done
+
+  cat >.mozconfig <<END
+ac_add_options --enable-application=browser
+mk_add_options MOZ_OBJDIR=${PWD@Q}/obj
+
+ac_add_options --prefix=/usr
+ac_add_options --enable-release
+ac_add_options --enable-hardening
+ac_add_options --enable-optimize
+ac_add_options --enable-rust-simd
+ac_add_options --enable-linker=lld
+ac_add_options --disable-install-strip
+ac_add_options --disable-bootstrap
+ac_add_options --with-wasi-sysroot=/usr/share/wasi-sysroot
+
+# Glyde's name (not Firefox's: that one is Mozilla's trademark)
+ac_add_options --with-app-name=glyde-browser
+ac_add_options --with-app-basename=GlydeBrowser
+ac_add_options --with-branding=browser/branding/glyde
+ac_add_options --enable-update-channel=release
+ac_add_options --with-distribution-id=os.glyde
+ac_add_options --with-unsigned-addon-scopes=app,system
+ac_add_options --allow-addon-sideload
+export MOZILLA_OFFICIAL=1
+export MOZ_APP_REMOTINGNAME=glyde-browser
+
+# Nothing reports home: no telemetry and no crash reports built in
+ac_add_options MOZ_TELEMETRY_REPORTING=
+ac_add_options --disable-crashreporter
+
+# System libraries
+ac_add_options --with-system-nspr
+ac_add_options --with-system-nss
+
+# Features
+ac_add_options --enable-alsa
+ac_add_options --enable-jack
+ac_add_options --disable-updater
+ac_add_options --disable-tests
+
+# Speed: link-time and profile-guided optimisation, with Arch's profile for this Firefox
+ac_add_options --enable-lto=cross
+ac_add_options --enable-profile-use=cross
+ac_add_options --with-pgo-profile-path=/usr/lib/pgo-data/firefox/merged.profdata
+ac_add_options --with-pgo-jarlog=/usr/lib/pgo-data/firefox/jarlog
+END
+}
+
+build() {
+  cd firefox
+
+  export MACH_BUILD_PYTHON_NATIVE_PACKAGE_SOURCE=pip
+  export MOZBUILD_STATE_PATH="$srcdir/mozbuild"
+  export MOZ_BUILD_DATE="$(date -u${SOURCE_DATE_EPOCH:+d @$SOURCE_DATE_EPOCH} +%Y%m%d%H%M%S)"
+  export MOZ_NOSPAM=1
+
+  CFLAGS="${CFLAGS/_FORTIFY_SOURCE=3/_FORTIFY_SOURCE=2}"
+  CXXFLAGS="${CXXFLAGS/_FORTIFY_SOURCE=3/_FORTIFY_SOURCE=2}"
+  CFLAGS="${CFLAGS/-fexceptions/}"
+  CXXFLAGS="${CXXFLAGS/-fexceptions/}"
+
+  ulimit -n 4096
+  ./mach build --priority normal
+}
+
+package() {
+  cd firefox
+  DESTDIR="$pkgdir" ./mach install
+
+  local appdir="$pkgdir/usr/lib/$pkgname"
+  touch "$appdir/is-packaged-app"
+
+  # Glyde's settings and rules (see glyde.cfg for what each one does)
+  install -Dvm644 ../local-settings.js "$appdir/defaults/pref/local-settings.js"
+  install -Dvm644 ../glyde.cfg "$appdir/glyde.cfg"
+  # (for this build, made before the line above was added to prepare())
+  if ! grep -q MOZ_APP_UA_NAME browser/moz.configure; then
+    echo 'defaultPref("general.useragent.override", "Mozilla/5.0 (X11; Linux x86_64; rv:'"${_ffver%%.*}"'.0) Gecko/20100101 Firefox/'"${_ffver%%.*}"'.0");' >> "$appdir/glyde.cfg"
+  fi
+  # Glyde's look: the style, and Glyde's mark in place of Firefox's pictures
+  install -Dvm644 "$startdir"/look/{glyde-theme.css,chrome.manifest} -t "$appdir/glyde"
+  # Glyde's own features (trip log, mirrors, AXEL): an add-on that is part of the app
+  cp -r --no-preserve=ownership "$startdir/addon" "$appdir/glyde/addon"
+  find "$appdir/glyde/addon" -type d -exec chmod 755 {} + -o -type f -exec chmod 644 {} +
+  # AXEL's helper, which only the Glyde add-on may talk to
+  install -Dvm755 "$startdir/look/axel-host" "$appdir/glyde/axel-host"
+  install -Dvm644 "$startdir/look/os.glyde.axel.json" "$pkgdir/usr/lib/mozilla/native-messaging-hosts/os.glyde.axel.json"
+  install -Dvm644 ../policies.json "$appdir/distribution/policies.json"
+  install -Dvm644 ../uBlock0@raymondhill.net.xpi "$appdir/distribution/extensions/uBlock0@raymondhill.net.xpi"
+  install -Dvm644 /dev/stdin "$appdir/distribution/distribution.ini" <<END
+[Global]
+id=glyde
+version=1.0
+about=Glyde Browser for Glyde OS
+
+[Preferences]
+app.distributor=glyde
+app.distributor.channel=$pkgname
+END
+
+  ln -srv "$pkgdir/usr/lib/libonnxruntime.so" -t "$appdir" 2>/dev/null || true
+
+  local i
+  for i in 16 22 24 32 48 64 128 256; do
+    install -Dvm644 browser/branding/glyde/default$i.png \
+      "$pkgdir/usr/share/icons/hicolor/${i}x${i}/apps/$pkgname.png"
+  done
+  install -Dvm644 ../glyde-browser.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/$pkgname.svg"
+  install -Dvm644 ../glyde-browser.desktop -t "$pkgdir/usr/share/applications"
+  # the command the dash's browser button, AXEL and links from other apps use
+  install -dm755 "$pkgdir/usr/bin"
+  ln -srf "$appdir/$pkgname" "$pkgdir/usr/bin/$pkgname"
+
+  # One binary, not two (https://bugzilla.mozilla.org/show_bug.cgi?id=658850)
+  ln -srfv "$appdir/$pkgname" "$appdir/$pkgname-bin"
+
+  # The system's certificates
+  if [[ -e $appdir/libnss3.so ]]; then
+    ln -sfv ../libnssckbi.so -t "$appdir"
+  fi
+
+}

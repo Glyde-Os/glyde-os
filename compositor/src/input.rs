@@ -748,11 +748,11 @@ impl Desk {
     }
 }
 
+/// Apps that take a shorter stride per wheel notch than Firefox (132 px), and how much further to send them.
+/// (Empty since Glyde Browser is built from Firefox; the first one, on WebKit, moved 83 px and got 1.6.)
+const WHEEL_BOOST: &[(&str, f64)] = &[];
+
 /// How much further a wheel notch goes in an app, so every app scrolls about as far as Firefox does.
-/// Glyde Browser (WebKit) moves 83 px a notch where Firefox moves 132.
 fn wheel_boost(app_id: &str) -> f64 {
-    match app_id {
-        "os.glyde.Browser" => 1.6,
-        _ => 1.0,
-    }
+    WHEEL_BOOST.iter().find(|(id, _)| *id == app_id).map_or(1.0, |(_, b)| *b)
 }

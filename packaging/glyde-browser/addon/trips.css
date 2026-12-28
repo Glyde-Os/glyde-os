@@ -1,0 +1,21 @@
+main { max-width: 860px; margin: 0 auto; padding: 48px 28px 80px; }
+header { display: flex; gap: 24px; align-items: end; justify-content: space-between; margin-bottom: 28px; }
+header p { margin: 6px 0 0; }
+header input { max-width: 300px; }
+.trip { padding: 18px 20px; margin-bottom: 14px; }
+.trip:hover { border-color: color-mix(in srgb, var(--g-accent) 45%, var(--g-line)); }
+.top { display: flex; align-items: center; gap: 14px; }
+.top .name { font: 400 16px var(--g-display); letter-spacing: 1px; }
+.top .meta { flex: 1; }
+.top .meta div:last-child { font-size: 12px; color: var(--g-faint); margin-top: 2px; }
+.line { height: 2px; margin: 14px 0 10px; border-radius: 2px;
+  background: linear-gradient(90deg, var(--g-accent), transparent); opacity: .55; }
+ul { list-style: none; margin: 0; padding: 0; }
+li a { display: flex; gap: 12px; padding: 6px 8px; border-radius: 8px; align-items: baseline; }
+li a:hover { background: color-mix(in srgb, var(--g-accent) 12%, transparent); }
+li .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+li .h { color: var(--g-faint); font-size: 12px; white-space: nowrap; }
+li .when { color: var(--g-faint); font-size: 12px; width: 40px; font-feature-settings: "tnum"; }
+.more { margin-top: 6px; }
+.chips { display: flex; gap: 6px; }
+.chip { font-size: 11px; padding: 2px 8px; border-radius: 99px; border: 1px solid var(--g-line); color: var(--g-dim); }

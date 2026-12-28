@@ -11,7 +11,7 @@ window juggling. The app you use fills the windshield; one dash along the bottom
 - **The drive line** (Super+Space) — one field for apps, files, quick math, settings, Wi-Fi and Bluetooth.
 - **The Living Road** — a live wallpaper: a night drive with a neon city, lamps, palms and weather, that follows your
   music and your messages. Moves only when it's seen; everything has an off switch.
-- **Its own apps** — Files, Notes, Pictures, Music, Store and **Glyde Browser** (WebKit, with an ad blocker built in),
+- **Its own apps** — Files, Notes, Pictures, Music, Store and **Glyde Browser** (Glyde's own build of Firefox: uBlock Origin built in, no data collection, and Glyde's look, trip log, mirrors and AXEL),
   in Glyde's look.
 - **AXEL, if you want him** — an optional assistant in the drive line or out loud (Super+A) that can also drive the
   desktop ("open the browser", "timer 5 tea"). Off until you choose an AI: your own Claude, Gemini or ChatGPT

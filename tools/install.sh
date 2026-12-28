@@ -5,9 +5,10 @@
 #   /usr/share/xdg-desktop-portal/glyde-portals.conf (only read in a Glyde session),
 #   /usr/local/share/glyde/hyprlock.conf (the screen lock's look),
 #   the password window: /usr/local/bin/glyde-polkit,
-#   Glyde's own apps: /usr/local/bin/glyde-{files,notes,pictures,music,store,browser} with their
+#   Glyde's own apps: /usr/local/bin/glyde-{files,notes,pictures,music,store} with their
 #   /usr/local/share/applications/glyde-*.desktop, /usr/local/lib/glyde/{glyde_ui.py,glyde_warm.py,apps/} (the apps and what they share)
 #   and their logos, /usr/local/share/icons/hicolor/scalable/apps/os.glyde.*.svg
+# (Glyde Browser is a package of its own, glyde-browser: Glyde's build of Firefox)
 # Run as root:   pkexec tools/install.sh
 # Remove again:  pkexec tools/install.sh --remove
 # Remove what an older name left: --remove-old
@@ -49,24 +50,20 @@ install -Dm644 "$SRC/session/glyde-portals.conf" "$PREFIX/usr/share/xdg-desktop-
 install -Dm644 "$SRC/session/glyde-hyprlock.conf" "$PREFIX/usr/local/share/glyde/hyprlock.conf"
 install -Dm644 "$SRC/apps/glyde_ui.py" "$PREFIX/usr/local/lib/glyde/glyde_ui.py"
 # the apps themselves are in /usr/local/lib/glyde/apps; what you start is glyde-open under their name,
-# which gives the job to the app process that glyde_warm.py keeps ready (the browser starts by itself)
+# which gives the job to the app process that glyde_warm.py keeps ready
 install -Dm644 "$SRC/apps/glyde_warm.py" "$PREFIX/usr/local/lib/glyde/glyde_warm.py"
-for app in files notes pictures music store browser; do
-    if [ "$app" = browser ]; then
-        install -Dm755 "$SRC/apps/glyde-$app/glyde-$app" "$PREFIX/usr/local/bin/glyde-$app"
-    else
-        install -Dm755 "$SRC/apps/glyde-$app/glyde-$app" "$PREFIX/usr/local/lib/glyde/apps/glyde-$app/glyde-$app"
-        install -Dm755 "$SRC/apps/glyde-open" "$PREFIX/usr/local/bin/glyde-$app"
-    fi
+for app in files notes pictures music store; do
+    install -Dm755 "$SRC/apps/glyde-$app/glyde-$app" "$PREFIX/usr/local/lib/glyde/apps/glyde-$app/glyde-$app"
+    install -Dm755 "$SRC/apps/glyde-open" "$PREFIX/usr/local/bin/glyde-$app"
     install -Dm644 "$SRC/apps/glyde-$app/glyde-$app.desktop" "$PREFIX/usr/local/share/applications/glyde-$app.desktop"
     install -Dm644 "$SRC/apps/icons/os.glyde.${app^}.svg" "$PREFIX/usr/local/share/icons/hicolor/scalable/apps/os.glyde.${app^}.svg"
 done
-# the browser says which Glyde it came with (Settings > About), not a number of its own that nobody moves
-GLYDE_VERSION="$(sed -n 's/^version = "\(.*\)"$/\1/p' "$SRC/compositor/Cargo.toml" | head -1)"
-[ -n "$GLYDE_VERSION" ] && sed -i "s/^VERSION = \".*\"$/VERSION = \"$GLYDE_VERSION\"/" "$PREFIX/usr/local/bin/glyde-browser"
+# the first Glyde Browser (WebKit) is gone: the glyde-browser package (Firefox) took its place
+rm -f "$PREFIX/usr/local/bin/glyde-browser" "$PREFIX/usr/local/share/applications/glyde-browser.desktop" \
+      "$PREFIX/usr/local/share/icons/hicolor/scalable/apps/os.glyde.Browser.svg" \
+      "$PREFIX/usr/share/polkit-1/actions/os.glyde.browser.policy"
 # the password window (polkit agent) in Glyde's look; the session starts it
 install -Dm755 "$SRC/apps/glyde-polkit/glyde-polkit" "$PREFIX/usr/local/bin/glyde-polkit"
-install -Dm644 "$SRC/apps/glyde-browser/os.glyde.browser.policy" "$PREFIX/usr/share/polkit-1/actions/os.glyde.browser.policy"
 # the Open and Save windows (the portal's FileChooser), started by D-Bus when an app asks
 install -Dm755 "$SRC/apps/glyde-picker/glyde-picker" "$PREFIX/usr/local/bin/glyde-picker"
 install -Dm644 "$SRC/apps/glyde-picker/glyde.portal" "$PREFIX/usr/share/xdg-desktop-portal/portals/glyde.portal"

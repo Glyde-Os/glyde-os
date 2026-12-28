@@ -1,0 +1,30 @@
+/* Glyde's look for the add-on's pages. Glyde Browser fills the --g-* values from the
+   user's Glyde theme; these are Glyde's own defaults. */
+:root {
+  --g-accent: #ff2a1f; --g-accent-fg: #0b0b0d;
+  --g-bg: #0f0f12; --g-bg2: #15151a; --g-view: #0b0b0d; --g-line: #23232a;
+  --g-fg: #e8e4e0; --g-dim: #a7a09a; --g-faint: #79736e;
+  --g-font: "Inter", "Noto Sans", sans-serif; --g-display: "Orbitron", sans-serif;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--g-view); color: var(--g-fg); font: 14px/1.45 var(--g-font); }
+h1 { font: 400 22px var(--g-display); letter-spacing: 3px; margin: 0; }
+.caps { font-size: 11px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; color: var(--g-faint); }
+.dim { color: var(--g-dim); }
+button, .btn {
+  font: inherit; color: var(--g-dim); background: var(--g-bg2); border: 1px solid var(--g-line);
+  border-radius: 8px; padding: 6px 14px; cursor: pointer;
+}
+button:hover { color: var(--g-fg); border-color: color-mix(in srgb, var(--g-fg) 25%, var(--g-line)); }
+button.go { background: var(--g-accent); color: var(--g-accent-fg); border-color: var(--g-accent); }
+button.quiet { background: transparent; border-color: transparent; }
+input[type=search], input[type=text], textarea {
+  font: inherit; color: var(--g-fg); background: var(--g-bg); border: 1px solid var(--g-line);
+  border-radius: 10px; padding: 9px 12px; width: 100%; outline: none;
+}
+input:focus, textarea:focus { border-color: var(--g-accent); box-shadow: 0 0 0 1px var(--g-accent); }
+a { color: inherit; text-decoration: none; }
+::selection { background: var(--g-accent); color: var(--g-accent-fg); }
+.card { background: var(--g-bg); border: 1px solid var(--g-line); border-radius: 12px; }
+:focus-visible { outline: 2px solid var(--g-accent); outline-offset: 2px; }

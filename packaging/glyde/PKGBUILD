@@ -24,8 +24,8 @@ depends=(
     foot fastfetch imagemagick librsvg
     # its apps
     python python-gobject gtk4 libadwaita gtksourceview5 gstreamer gst-plugins-base gst-plugins-good
-    # Glyde Browser: the engine, every common video format, and video decoded on the GPU
-    webkitgtk-6.0 gst-libav gst-plugin-va libsecret gnupg
+    # Glyde Browser (Glyde's build of Firefox, its own package), every common video format, video decoded on the GPU
+    glyde-browser gst-libav gst-plugin-va
     papirus-icon-theme adwaita-icon-theme
     # the store and the updates
     flatpak archlinux-appstream-data pacman-contrib fakeroot
