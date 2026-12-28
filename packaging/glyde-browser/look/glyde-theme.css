@@ -93,34 +93,28 @@
 .tab-label { font-family: var(--g-font) !important; }
 .tab-throbber[busy]::before, .tab-throbber[progress]::before { fill: var(--g-accent) !important; }
 
-/* One row, like Classic: [back forward reload home | tabs +] [address, mirrors, AXEL, menu] [window buttons] */
-#navigator-toolbox { display: grid !important; grid-template-columns: minmax(0, 1fr) auto; align-content: start !important;
+/* One row: [back forward reload home address] [tabs + ... mirrors AXEL downloads uBlock] [menu, window buttons] */
+#navigator-toolbox { display: grid !important; grid-template-columns: auto minmax(0, 1fr); align-content: start !important;
   position: relative !important; }
 #navigator-toolbox > * { grid-column: 1 / -1; }
 #navigator-toolbox > #toolbar-menubar { grid-row: 1; }
-#navigator-toolbox > #TabsToolbar { grid-column: 1; grid-row: 2; min-width: 0 !important; }
-#navigator-toolbox > #nav-bar { grid-column: 2; grid-row: 2; width: min(54vw, 900px) !important; min-width: 520px !important;
-  padding-inline-end: 112px !important; background: transparent !important; border: none !important; box-shadow: none !important;
-  position: static !important; }
-/* Back and forward live in the address row (Firefox keeps them there); they are shown at the far left, before the tabs */
-#nav-bar #back-button, #nav-bar #forward-button { position: absolute !important; top: 0; height: 40px; z-index: 2;
-  display: flex !important; align-items: center !important; }
-#nav-bar #back-button { inset-inline-start: 2px; }
-#nav-bar #forward-button { inset-inline-start: 34px; }
-#navigator-toolbox > #TabsToolbar { padding-inline-start: 68px !important; }
-#nav-bar #urlbar-container { min-width: 220px !important; width: auto !important; flex: 1 1 auto !important; }
-#TabsToolbar #stop-reload-button { order: -2; }
-#TabsToolbar #home-button { order: -1; }
-#TabsToolbar #alltabs-button, #smartwindow-group-tabs-button, #ai-window-toggle,
-#nav-bar .customizableui-special-spring, #nav-bar #vertical-spacer { display: none !important; }
+#navigator-toolbox > #nav-bar { grid-column: 1; grid-row: 2; width: clamp(420px, 40vw, 720px) !important;
+  background: transparent !important; border: none !important; box-shadow: none !important; position: static !important; }
+#navigator-toolbox > #TabsToolbar { grid-column: 2; grid-row: 2; min-width: 0 !important; padding-inline-end: 150px !important; }
+#nav-bar #urlbar-container { min-width: 200px !important; width: auto !important; flex: 1 1 auto !important; }
 #TabsToolbar .titlebar-buttonbox-container { position: absolute !important; inset-inline-end: 6px; top: 0;
   height: 40px !important; display: flex !important; align-items: center !important; }
-:root:not([inFullscreen]) #toolbar-menubar:not([inactive]) ~ #TabsToolbar .titlebar-buttonbox-container { top: 28px; }
+#nav-bar #PanelUI-button { position: absolute !important; inset-inline-end: 112px; top: 0; height: 40px;
+  display: flex !important; align-items: center !important; }
+:root:not([inFullscreen]) #toolbar-menubar:not([inactive]) ~ #TabsToolbar .titlebar-buttonbox-container,
+:root:not([inFullscreen]) #toolbar-menubar:not([inactive]) ~ #nav-bar #PanelUI-button { top: 28px; }
+#TabsToolbar #alltabs-button, #smartwindow-group-tabs-button, #ai-window-toggle,
+#nav-bar .customizableui-special-spring, #nav-bar #vertical-spacer { display: none !important; }
+#tabbrowser-tabs { border-inline-start: none !important; margin-inline-start: 6px !important; padding-inline-start: 0 !important; }
+#tabbrowser-tabs .tabbrowser-tab { max-width: 190px !important; }
+#TabsToolbar #glyde-mirrors-button { margin-inline-start: auto !important; }
 #TabsToolbar .titlebar-spacer, #sidebar-button, #unified-extensions-button, #firefox-view-button { display: none !important; }
 #TabsToolbar > .toolbar-items { align-items: center; }
-#tabbrowser-tabs .tabbrowser-tab { max-width: 190px !important; }
-#home-button { margin-inline-end: 8px !important; }
-#tabbrowser-tabs { border-inline-start: none !important; margin-inline-start: 6px !important; padding-inline-start: 0 !important; }
 
 /* Mirrors and AXEL buttons: words, like Classic's */
 #glyde-mirrors-button .toolbarbutton-icon, #glyde-axel-button .toolbarbutton-icon { display: none !important; }
