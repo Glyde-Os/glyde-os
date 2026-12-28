@@ -1,0 +1,5 @@
+# Glyde Browser shows Glyde's mark where Firefox shows its mascot and Mozilla's logo
+override chrome://global/skin/illustrations/kit-concerned.svg chrome://branding/content/about-logo.svg
+override chrome://global/skin/illustrations/kit-happy.svg chrome://branding/content/about-logo.svg
+override chrome://browser/skin/preferences/mozilla-logo.svg chrome://branding/content/about-logo.svg
+resource glyde-addon file:///usr/lib/glyde-browser/glyde/addon/

@@ -24,8 +24,8 @@ depends=(
     foot fastfetch imagemagick librsvg
     # its apps
     python python-gobject gtk4 libadwaita gtksourceview5 gstreamer gst-plugins-base gst-plugins-good
-    # Glyde Browser: the engine, every common video format, and video decoded on the GPU
-    webkitgtk-6.0 gst-libav gst-plugin-va libsecret gnupg
+    # Glyde Browser (Glyde's build of Firefox, its own package), every common video format, video decoded on the GPU
+    glyde-browser gst-libav gst-plugin-va
     papirus-icon-theme adwaita-icon-theme
     # the store and the updates
     flatpak archlinux-appstream-data pacman-contrib fakeroot
@@ -48,7 +48,7 @@ pkgver() {
     # (the public history began again on 2026-12-06, after r97: counting from 100 keeps every update
     # newer than what was installed before, so pacman takes it)
     # (0.1.1.rN sorts after 0.1.rN: pacman counts a number newer than a letter)
-    printf "0.1.22.r%s.%s" "$(($(git rev-list --count HEAD) + 100))" "$(git rev-parse --short HEAD)"
+    printf "0.1.23.r%s.%s" "$(($(git rev-list --count HEAD) + 100))" "$(git rev-parse --short HEAD)"
 }
 
 build() {

@@ -1,0 +1,18 @@
+main { padding: 34px 40px 60px; }
+header { display: flex; gap: 22px; align-items: center; margin-bottom: 26px; }
+header input { max-width: 320px; }
+.keys { font-size: 12px; margin-left: auto; }
+#grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 18px; }
+.m { position: relative; padding: 0; overflow: hidden; cursor: pointer; text-align: left; color: var(--g-fg);
+  background: var(--g-bg); border: 1px solid var(--g-line); border-radius: 12px; transition: transform .12s, box-shadow .12s; }
+.m:hover, .m.sel { transform: translateY(-2px); border-color: var(--g-accent);
+  box-shadow: 0 0 0 1px var(--g-accent), 0 14px 34px rgba(0,0,0,.55); }
+.m.active::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--g-accent); }
+.shot { aspect-ratio: 16 / 10; width: 100%; display: block; object-fit: cover; object-position: top;
+  background: radial-gradient(circle at 50% 40%, color-mix(in srgb, var(--g-accent) 16%, transparent), transparent 60%), var(--g-bg2); }
+.blank { display: grid; place-items: center; font: 400 38px var(--g-display); color: var(--g-faint); }
+.cap { display: flex; gap: 8px; align-items: center; padding: 9px 12px; }
+.cap img { width: 16px; height: 16px; }
+.cap .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; }
+.x { position: absolute; top: 8px; right: 8px; padding: 2px 9px; opacity: 0; background: rgba(0,0,0,.65); }
+.m:hover .x, .m.sel .x { opacity: 1; }

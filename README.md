@@ -11,7 +11,7 @@ window juggling. The app you use fills the windshield; one dash along the bottom
 - **The drive line** (Super+Space) — one field for apps, files, quick math, settings, Wi-Fi and Bluetooth.
 - **The Living Road** — a live wallpaper: a night drive with a neon city, lamps, palms and weather, that follows your
   music and your messages. Moves only when it's seen; everything has an off switch.
-- **Its own apps** — Files, Notes, Pictures, Music, Store and **Glyde Browser** (WebKit, with an ad blocker built in),
+- **Its own apps** — Files, Notes, Pictures, Music, Store and **Glyde Browser** (Glyde's own build of Firefox: uBlock Origin built in, no data collection, and Glyde's look, trip log, mirrors and AXEL),
   in Glyde's look.
 - **AXEL, if you want him** — an optional assistant in the drive line or out loud (Super+A) that can also drive the
   desktop ("open the browser", "timer 5 tea"). Off until you choose an AI: your own Claude, Gemini or ChatGPT
@@ -23,7 +23,7 @@ Website: **https://glyde-os.github.io** · Video: **[what Glyde can do, 6 minute
 > **Status: early (0.1).** Used daily, installed fresh on real laptops and tested in virtual machines. Expect rough edges, and please
 > report what you find in [Issues](../../issues).
 
-**Newest update: 0.1.22** (24 December 2026): a new logo, a blue G in a ring, in the terminal's greeting and as Glyde Browser's icon; and the drive line shows each app's own icon. Already have Glyde? Get it from **Settings > Update**. [Every change](CHANGELOG.md).
+**Newest update: 0.1.23** (28 December 2026): Glyde Browser is now Glyde's own build of Firefox: faster, works on every site, uBlock Origin built in, Glyde's look, trip log, mirrors and AXEL. Already have Glyde? Get it from **Settings > Update**. Since then, a Glyde Browser update: the passenger seat (two pages side by side) is in its menu and has a button in the top bar. [Every change](CHANGELOG.md).
 
 ## What it needs
 

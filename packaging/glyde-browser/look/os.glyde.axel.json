@@ -1,0 +1,7 @@
+{
+  "name": "os.glyde.axel",
+  "description": "AXEL for Glyde Browser",
+  "path": "/usr/lib/glyde-browser/glyde/axel-host",
+  "type": "stdio",
+  "allowed_extensions": ["glyde@glyde.os"]
+}

@@ -1,0 +1,18 @@
+body { display: flex; flex-direction: column; height: 100vh; padding: 14px; gap: 10px; background: var(--g-bg); }
+header { display: flex; align-items: center; gap: 10px; }
+header h1 { font-size: 15px; letter-spacing: 6px; }
+.scan { width: 46px; height: 4px; border-radius: 4px; background: var(--g-line); position: relative; overflow: hidden; }
+.scan::after { content: ""; position: absolute; top: 0; bottom: 0; width: 14px; border-radius: 4px; left: 16px;
+  background: var(--g-accent); box-shadow: 0 0 8px var(--g-accent); }
+.scan.on::after { animation: kitt 1s ease-in-out infinite alternate; }
+@keyframes kitt { from { left: 0; } to { left: 32px; } }
+@media (prefers-reduced-motion: reduce) { .scan.on::after { animation: none; opacity: .6; } }
+#log { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+.q { color: var(--g-dim); }
+.q::before { content: "›  "; color: var(--g-accent); }
+.a { white-space: pre-wrap; user-select: text; }
+.a.wait { color: var(--g-faint); }
+#chips { display: flex; flex-wrap: wrap; gap: 6px; }
+#chips button { font-size: 12px; padding: 4px 10px; border-radius: 99px; }
+textarea { resize: none; }
+.note { font-size: 11px; margin: 0; }

@@ -1,0 +1,32 @@
+{
+  "manifest_version": 2,
+  "name": "Glyde",
+  "version": "1.0",
+  "description": "Glyde Browser's own features: trip log, mirrors and AXEL.",
+  "author": "Glyde",
+  "homepage_url": "https://glyde-os.github.io/",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "glyde@glyde.os"
+    }
+  },
+  "incognito": "not_allowed",
+  "permissions": [
+    "tabs",
+    "history",
+    "sessions",
+    "nativeMessaging",
+    "<all_urls>",
+    "storage"
+  ],
+  "sidebar_action": {
+    "default_title": "AXEL",
+    "default_panel": "axel.html",
+    "default_icon": "glyde.svg",
+    "open_at_install": false
+  },
+  "icons": {
+    "48": "glyde.svg",
+    "96": "glyde.svg"
+  }
+}

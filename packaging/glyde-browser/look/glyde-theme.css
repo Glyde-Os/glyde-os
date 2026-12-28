@@ -1,0 +1,311 @@
+/* Glyde Browser's own look: Glyde's colours, fonts and shapes across the whole browser.
+ * The colours come from the Glyde theme the user picked (glyde.cfg fills the --g-* values
+ * from ~/.config/glyde/gtk4.css and follows it when the theme changes). The values below
+ * are Glyde's own default look, used when no Glyde session is running. */
+
+@namespace html url("http://www.w3.org/1999/xhtml");
+
+@-moz-document url("chrome://browser/content/browser.xhtml"), url-prefix("chrome://browser/content/"),
+               url-prefix("chrome://global/content/"), url-prefix("chrome://mozapps/content/") {
+
+:root {
+  --g-accent: #ff2a1f; --g-accent-fg: #0b0b0d;
+  --g-bg: #0f0f12; --g-bg2: #15151a; --g-view: #0b0b0d; --g-line: #23232a;
+  --g-fg: #e8e4e0; --g-dim: #a7a09a; --g-faint: #79736e;
+  --g-font: "Inter", "Noto Sans", sans-serif; --g-display: "Orbitron", sans-serif;
+}
+:root {
+  color-scheme: dark !important;
+  --toolbox-background-color: var(--g-bg) !important;
+  --toolbox-background-color-inactive: var(--g-bg) !important;
+  --toolbox-text-color: var(--g-fg) !important;
+  --toolbox-text-color-inactive: var(--g-dim) !important;
+  --toolbar-background-color: var(--g-bg) !important;
+  --toolbar-text-color: var(--g-fg) !important;
+  --toolbar-field-background-color: var(--g-view) !important;
+  --toolbar-field-background-color-focus: var(--g-view) !important;
+  --toolbar-field-text-color: var(--g-fg) !important;
+  --toolbar-field-text-color-focus: var(--g-fg) !important;
+  --toolbar-field-border-color: var(--g-line) !important;
+  --toolbar-field-border-color-focus: var(--g-accent) !important;
+  --lwt-toolbar-field-highlight: var(--g-accent) !important;
+  --lwt-toolbar-field-highlight-text: var(--g-accent-fg) !important;
+  --toolbarbutton-icon-fill: var(--g-dim) !important;
+  --toolbarbutton-icon-fill-attention: var(--g-accent) !important;
+  --toolbarbutton-background-color-hover: color-mix(in srgb, var(--g-fg) 8%, transparent) !important;
+  --toolbarbutton-background-color-active: color-mix(in srgb, var(--g-accent) 18%, transparent) !important;
+  --toolbarbutton-border-radius: 8px !important;
+  --toolbarseparator-color: var(--g-line) !important;
+  --tabs-navbar-separator-color: var(--g-line) !important;
+  --chrome-content-separator-color: var(--g-line) !important;
+  --tab-background-color-selected: var(--g-bg2) !important;
+  --tab-text-color-selected: var(--g-fg) !important;
+  --tab-background-color-hover: color-mix(in srgb, var(--g-fg) 5%, transparent) !important;
+  --tab-icon-fill-loading: var(--g-accent) !important;
+  --tab-border-radius: 8px !important;
+  --lwt-tab-line-color: var(--g-accent) !important;
+  --panel-background-color: var(--g-bg) !important;
+  --panel-text-color: var(--g-fg) !important;
+  --panel-border-color: var(--g-line) !important;
+  --panel-separator-color: var(--g-line) !important;
+  --panel-border-radius: 10px !important;
+  --arrowpanel-background: var(--g-bg) !important;
+  --arrowpanel-color: var(--g-fg) !important;
+  --arrowpanel-border-color: var(--g-line) !important;
+  --arrowpanel-border-radius: 10px !important;
+  --urlbarview-background-color-selected: color-mix(in srgb, var(--g-accent) 16%, transparent) !important;
+  --urlbarview-text-color-selected: var(--g-fg) !important;
+  --sidebar-background-color: var(--g-bg) !important;
+  --sidebar-text-color: var(--g-fg) !important;
+  --sidebar-border-color: var(--g-line) !important;
+  --tabpanel-background-color: var(--g-view) !important;
+  --focus-outline-color: var(--g-accent) !important;
+  --color-accent-primary: var(--g-accent) !important;
+  --color-accent-primary-hover: color-mix(in srgb, var(--g-accent) 85%, white) !important;
+  --color-accent-primary-active: color-mix(in srgb, var(--g-accent) 70%, white) !important;
+  --button-text-color-primary: var(--g-accent-fg) !important;
+  --link-color: var(--g-accent) !important;
+  --input-text-background-color: var(--g-view) !important;
+  --background-color-box: var(--g-bg) !important;
+  --background-color-canvas: var(--g-bg) !important;
+  --text-color: var(--g-fg) !important;
+  --text-color-deemphasized: var(--g-dim) !important;
+  --border-color: var(--g-line) !important;
+  --menu-background-color: var(--g-bg) !important;
+  --menu-color: var(--g-fg) !important;
+  --menu-border-color: var(--g-line) !important;
+  --menuitem-hover-background-color: color-mix(in srgb, var(--g-accent) 14%, transparent) !important;
+  --menu-disabled-color: var(--g-faint) !important;
+  --font-family-system: var(--g-font) !important;
+  font-family: var(--g-font) !important;
+  accent-color: var(--g-accent) !important;
+}
+
+/* The bar on top: the selected tab carries the accent like a Glyde gear */
+#navigator-toolbox { background: var(--g-bg) !important; border-bottom: 1px solid var(--g-line) !important; }
+#TabsToolbar, #nav-bar, #PersonalToolbar { background: var(--g-bg) !important; color: var(--g-fg) !important; }
+.tab-background { border-radius: 8px !important; }
+.tabbrowser-tab[selected] .tab-background, .tabbrowser-tab[multiselected] .tab-background {
+  background: var(--g-bg2) !important;
+  box-shadow: inset 0 -2px 0 var(--g-accent), 0 0 0 1px var(--g-line) !important;
+}
+.tabbrowser-tab:not([selected]) .tab-label { color: var(--g-dim) !important; }
+.tab-label { font-family: var(--g-font) !important; }
+.tab-throbber[busy]::before, .tab-throbber[progress]::before { fill: var(--g-accent) !important; }
+
+/* One row, like Classic: [back forward reload home tabs +] [address that fills the rest, mirrors, AXEL, menu] [window buttons] */
+#navigator-toolbox { display: grid !important; grid-template-columns: max(300px, min(calc(var(--glyde-tabs, 1) * 180px + 216px), calc(100% - 620px), 62%)) minmax(0, 1fr); align-content: start !important;
+  position: relative !important; }
+#navigator-toolbox > * { grid-column: 1 / -1; }
+#navigator-toolbox > #toolbar-menubar { grid-row: 1; }
+#navigator-toolbox > #TabsToolbar { grid-column: 1; grid-row: 2; min-width: 0 !important; }
+#navigator-toolbox > #nav-bar { grid-column: 2; grid-row: 2; width: auto !important; min-width: 0 !important;
+  padding-inline-end: 112px !important; background: transparent !important; border: none !important; box-shadow: none !important;
+  position: static !important; }
+/* Back and forward live in the address row (Firefox keeps them there); they are shown at the far left, before the tabs */
+#nav-bar #back-button, #nav-bar #forward-button { position: absolute !important; top: 0; height: 40px; z-index: 2;
+  display: flex !important; align-items: center !important; }
+#nav-bar #back-button { inset-inline-start: 2px; }
+#nav-bar #forward-button { inset-inline-start: 34px; }
+#navigator-toolbox > #TabsToolbar { padding-inline-start: 68px !important; }
+#nav-bar #urlbar-container { min-width: 220px !important; width: auto !important; flex: 1 1 auto !important;
+  max-width: none !important; margin-inline: 0 !important; }
+#nav-bar-customization-target { flex: 1 1 auto !important; }
+#TabsToolbar #stop-reload-button { order: -2; }
+#TabsToolbar #home-button { order: -1; }
+#TabsToolbar #alltabs-button, #smartwindow-group-tabs-button, #ai-window-toggle,
+#nav-bar toolbarspring, #nav-bar #vertical-spacer { display: none !important; }
+#TabsToolbar .titlebar-buttonbox-container { position: absolute !important; inset-inline-end: 6px; top: 0;
+  height: 40px !important; display: flex !important; align-items: center !important; }
+:root:not([inFullscreen]) #toolbar-menubar:not([inactive]) ~ #TabsToolbar .titlebar-buttonbox-container { top: 28px; }
+#TabsToolbar .titlebar-spacer, #sidebar-button, #unified-extensions-button, #firefox-view-button { display: none !important; }
+#TabsToolbar > .toolbar-items { align-items: center; }
+
+/* The passenger seat's button: Firefox's side-by-side picture */
+#glyde-seat-button { list-style-image: url("chrome://browser/skin/split-view-right-16.svg"); }
+
+/* Mirrors and AXEL buttons: words, like Classic's */
+#glyde-mirrors-button .toolbarbutton-icon, #glyde-axel-button .toolbarbutton-icon { display: none !important; }
+#glyde-mirrors-button .toolbarbutton-text, #glyde-axel-button .toolbarbutton-text {
+  display: flex !important; align-items: center; min-height: 24px; padding: 0 6px !important; }
+#glyde-mirrors-button .toolbarbutton-text { color: var(--g-dim); font-size: 13px; font-feature-settings: "tnum"; }
+#glyde-axel-button .toolbarbutton-text { color: var(--g-accent); font-family: var(--g-display); font-size: 11px; letter-spacing: 3px; }
+
+/* The light under the bar: sweeps while a page loads, amber when the page isn't secure */
+#navigator-toolbox::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; z-index: 10; pointer-events: none;
+  background: transparent;
+}
+:root:has(#identity-box.notSecure, #identity-box.notSecureText) #navigator-toolbox::after {
+  background: color-mix(in srgb, #ffb02e 55%, transparent);
+}
+:root:has(.tabbrowser-tab[selected][busy]) #navigator-toolbox::after {
+  background: linear-gradient(90deg, transparent, var(--g-accent), transparent) 0 0 / 30% 100% no-repeat,
+              color-mix(in srgb, var(--g-accent) 8%, transparent);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--g-accent) 40%, transparent);
+  animation: glyde-sweep 1.1s ease-in-out infinite alternate;
+}
+@keyframes glyde-sweep { from { background-position: 0% 0, 0 0; } to { background-position: 100% 0, 0 0; } }
+@media (prefers-reduced-motion: reduce) { :root:has(.tabbrowser-tab[selected][busy]) #navigator-toolbox::after { animation: none; } }
+
+/* Address bar: a dark field, an accent ring when you type */
+#urlbar-background, #searchbar { background: var(--g-view) !important; border: 1px solid var(--g-line) !important; border-radius: 10px !important; box-shadow: none !important; }
+#urlbar[focused] > #urlbar-background, #urlbar[open] > #urlbar-background { border-color: var(--g-accent) !important; outline: none !important; box-shadow: 0 0 0 1px var(--g-accent), 0 10px 32px rgba(0,0,0,.6) !important; }
+#urlbar[open] > #urlbar-background { background: var(--g-bg) !important; }
+#urlbar-input, .urlbar-input { font-family: var(--g-font) !important; color: var(--g-fg) !important; }
+.urlbarView-row[selected] { background: color-mix(in srgb, var(--g-accent) 16%, transparent) !important; box-shadow: inset 3px 0 0 var(--g-accent) !important; }
+.urlbarView-action, .urlbarView-url { color: var(--g-dim) !important; }
+#identity-icon-box, #tracking-protection-icon-container, #identity-permission-box { border-radius: 8px !important; }
+
+/* Menus and pop-ups: Glyde glass with a thin accent line on top, like Glyde's own dialogs */
+menupopup, panel {
+  --panel-background: var(--g-bg) !important;
+  --panel-color: var(--g-fg) !important;
+  --panel-border-color: var(--g-line) !important;
+  --panel-border-radius: 10px !important;
+  --panel-shadow: 0 14px 36px rgba(0,0,0,.65) !important;
+}
+menupopup::part(content), panel::part(content), .panel-arrowcontent, .panel-viewstack {
+  background: var(--g-bg) !important; color: var(--g-fg) !important;
+  border: 1px solid var(--g-line) !important; border-radius: 10px !important;
+  box-shadow: inset 0 2px 0 var(--g-accent), 0 14px 36px rgba(0,0,0,.65) !important;
+}
+menu, menuitem, .subviewbutton, toolbarbutton.subviewbutton { border-radius: 6px !important; color: var(--g-fg) !important; font-family: var(--g-font) !important; }
+menu:where([_moz-menuactive]:not([disabled])), menuitem:where([_moz-menuactive]:not([disabled])),
+.subviewbutton:not([disabled]):hover, .subviewbutton:not([disabled]):focus-visible {
+  background-color: color-mix(in srgb, var(--g-accent) 14%, transparent) !important; color: var(--g-fg) !important;
+}
+menu[disabled], menuitem[disabled], .subviewbutton[disabled] { color: var(--g-faint) !important; }
+menuseparator, toolbarseparator { border-color: var(--g-line) !important; }
+.menu-accel, .menu-iconic-accel, .subviewbutton-shortcut, menuitem > .menu-accel-container { color: var(--g-faint) !important; }
+.panel-header > h1, .panel-header > .panel-header-label { font-family: var(--g-display) !important; letter-spacing: 1px; font-weight: 500 !important; }
+#appMenu-fxa-status2, #appMenu-fxa-separator, #PanelUI-fxa, #appMenu-passwords-button + toolbarseparator:empty { }
+
+/* Buttons in panels and dialogs */
+button.primary, .button-primary, button[default="true"], .panel-footer button.primary, moz-button[type="primary"] {
+  background: var(--g-accent) !important; color: var(--g-accent-fg) !important; border-color: var(--g-accent) !important; border-radius: 8px !important;
+}
+.panel-footer button, button:not(.primary):not([class*="toolbarbutton"]) { border-radius: 8px !important; }
+
+/* Find bar, notifications, sidebar */
+findbar, .notificationbox-stack notification-message, #sidebar-box, #sidebar-main, sidebar-main {
+  background: var(--g-bg) !important; color: var(--g-fg) !important; border-color: var(--g-line) !important;
+}
+#sidebar-header { background: var(--g-bg) !important; border-color: var(--g-line) !important; }
+#tabbrowser-tabpanels, browser { background-color: var(--g-view) !important; }
+
+/* Scrollbars and selections */
+:root { scrollbar-color: color-mix(in srgb, var(--g-fg) 25%, transparent) transparent !important; }
+::selection { background: var(--g-accent) !important; color: var(--g-accent-fg) !important; }
+}
+
+/* Glyde Browser's own pages: settings, add-ons, new tab, about */
+@-moz-document url-prefix("about:preferences"), url-prefix("about:settings"), url-prefix("about:addons"),
+               url-prefix("about:home"), url-prefix("about:newtab"), url-prefix("about:privatebrowsing"),
+               url-prefix("about:downloads"), url-prefix("about:logins"), url-prefix("about:protections"),
+               url-prefix("about:certerror"), url-prefix("about:neterror"),
+               url-prefix("about:welcome"), url-prefix("about:profiles"), url-prefix("about:support"),
+               url-prefix("chrome://browser/content/preferences/"), url-prefix("chrome://browser/content/places/") {
+html|html, :root {
+  color-scheme: dark !important;
+  --g-accent: #ff2a1f; --g-accent-fg: #0b0b0d;
+  --g-bg: #0f0f12; --g-bg2: #15151a; --g-view: #0b0b0d; --g-line: #23232a;
+  --g-fg: #e8e4e0; --g-dim: #a7a09a; --g-faint: #79736e;
+  --g-font: "Inter", "Noto Sans", sans-serif; --g-display: "Orbitron", sans-serif;
+}
+html|html, :root {
+  --background-color-canvas: var(--g-view) !important;
+  --background-color-box: var(--g-bg) !important;
+  --in-content-page-background: var(--g-view) !important;
+  --in-content-box-background: var(--g-bg) !important;
+  --in-content-page-color: var(--g-fg) !important;
+  --in-content-text-color: var(--g-fg) !important;
+  --in-content-deemphasized-text: var(--g-dim) !important;
+  --in-content-border-color: var(--g-line) !important;
+  --in-content-box-border-color: var(--g-line) !important;
+  --in-content-primary-button-background: var(--g-accent) !important;
+  --in-content-primary-button-text-color: var(--g-accent-fg) !important;
+  --in-content-accent-color: var(--g-accent) !important;
+  --in-content-link-color: var(--g-accent) !important;
+  --in-content-focus-outline-color: var(--g-accent) !important;
+  --text-color: var(--g-fg) !important;
+  --text-color-deemphasized: var(--g-dim) !important;
+  --border-color: var(--g-line) !important;
+  --border-color-card: var(--g-line) !important;
+  --border-color-interactive: var(--g-line) !important;
+  --color-accent-primary: var(--g-accent) !important;
+  --color-accent-primary-hover: color-mix(in srgb, var(--g-accent) 85%, white) !important;
+  --color-accent-primary-active: color-mix(in srgb, var(--g-accent) 70%, white) !important;
+  --button-text-color-primary: var(--g-accent-fg) !important;
+  --button-background-color: var(--g-bg2) !important;
+  --button-background-color-hover: color-mix(in srgb, var(--g-fg) 10%, var(--g-bg2)) !important;
+  --link-color: var(--g-accent) !important;
+  --link-color-hover: color-mix(in srgb, var(--g-accent) 80%, white) !important;
+  --focus-outline-color: var(--g-accent) !important;
+  --card-background-color: var(--g-bg) !important;
+  --input-text-background-color: var(--g-view) !important;
+  --newtab-background-color: var(--g-view) !important;
+  --newtab-background-color-secondary: var(--g-bg) !important;
+  --newtab-text-primary-color: var(--g-fg) !important;
+  --newtab-primary-action-background: var(--g-accent) !important;
+  --font-family-system: var(--g-font) !important;
+  background-color: var(--g-view) !important;
+  color: var(--g-fg) !important;
+  font-family: var(--g-font) !important;
+  accent-color: var(--g-accent) !important;
+}
+html|body { background-color: var(--g-view) !important; font-family: var(--g-font) !important; }
+html|h1, .header-name, .main-heading, html|h2 { font-family: var(--g-display) !important; font-weight: 400 !important; letter-spacing: .5px; }
+html|a { color: var(--g-accent) !important; }
+::selection { background: var(--g-accent) !important; color: var(--g-accent-fg) !important; }
+}
+
+/* Settings: no Mozilla account here (Glyde Browser has none) */
+@-moz-document url-prefix("about:preferences"), url-prefix("about:settings") {
+#fxaAccountDisabled, setting-group[groupid="accountDisabled"], setting-group[groupid="account"],
+setting-group[groupid="sync"], setting-group[groupid="backup"], setting-group[groupid="referrals"],
+#category-more-from-mozilla, #category-experimental { display: none !important; }
+}
+
+/* The new-tab / home page: Glyde's start screen */
+@-moz-document url-prefix("about:home"), url-prefix("about:newtab"), url-prefix("about:privatebrowsing") {
+html|body { background: radial-gradient(ellipse at 50% -10%, color-mix(in srgb, var(--g-accent) 14%, transparent), transparent 55%), var(--g-view) !important; }
+.logo-and-wordmark { width: max-content !important; margin-inline: auto !important; align-items: center !important; }
+.logo-and-wordmark .wordmark { display: none !important; }
+.logo-and-wordmark::after {
+  content: "GLYDE"; display: inline-block; margin-inline-start: 18px;
+  font-family: var(--g-display); font-size: 40px; font-weight: 400; letter-spacing: 12px; color: var(--g-fg);
+  text-shadow: 0 0 28px color-mix(in srgb, var(--g-accent) 45%, transparent);
+}
+.search-handoff-button, .search-inner-wrapper input, .search-inner-wrapper > *, content-search-handoff-ui {
+  background-color: var(--g-bg) !important; color: var(--g-fg) !important;
+  border: 1px solid var(--g-line) !important; border-radius: 12px !important;
+}
+.search-handoff-button:hover, .search-handoff-button.focused { border-color: var(--g-accent) !important; box-shadow: 0 0 0 1px var(--g-accent) !important; }
+.top-site-outer .tile, .top-site-outer .top-site-icon { background-color: var(--g-bg) !important; border-radius: 12px !important; box-shadow: 0 0 0 1px var(--g-line) !important; }
+.top-site-outer:hover .tile { box-shadow: 0 0 0 1px var(--g-accent) !important; }
+.top-site-outer .title, .top-site-outer .title span { color: var(--g-dim) !important; font-family: var(--g-font) !important; }
+.personalize-button, .weather, .wallpaper-attribution, .home-section .section-title { display: none !important; }
+
+/* The road: Glyde's start screen drives somewhere */
+html|html { background: radial-gradient(ellipse at 50% -10%, color-mix(in srgb, var(--g-accent) 14%, transparent), transparent 55%), var(--g-view) !important; }
+html|body { background: transparent !important; }
+html|body::before, html|body::after {
+  content: ""; position: fixed; left: 50%; bottom: -2px; width: 120vw; height: 40vh; z-index: -1; pointer-events: none;
+  transform: translateX(-50%) perspective(260px) rotateX(64deg); transform-origin: 50% 100%;
+  mask-image: linear-gradient(to top, black 30%, transparent);
+}
+html|body::before {
+  background:
+    linear-gradient(var(--g-line), var(--g-line)) 22% 0 / 3px 100% no-repeat,
+    linear-gradient(var(--g-line), var(--g-line)) 78% 0 / 3px 100% no-repeat,
+    linear-gradient(90deg, transparent 22%, color-mix(in srgb, var(--g-fg) 3%, transparent) 22% 78%, transparent 78%);
+}
+html|body::after {
+  background: repeating-linear-gradient(to top, color-mix(in srgb, var(--g-accent) 80%, transparent) 0 60px, transparent 60px 140px) 50% 0 / 5px 100% no-repeat;
+  filter: drop-shadow(0 0 6px var(--g-accent));
+  animation: glyde-road 1.4s linear infinite;
+}
+@keyframes glyde-road { from { background-position: 50% 0; } to { background-position: 50% 140px; } }
+@media (prefers-reduced-motion: reduce) { html|body::after { animation: none; } }
+}

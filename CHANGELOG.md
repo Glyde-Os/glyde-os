@@ -3,6 +3,16 @@
 Installed Glyde gets these through **Settings → Update**; log out and back in afterwards.
 Found a problem? Tell us in [Issues](../../issues).
 
+## Glyde Browser update (28 December 2026)
+- **The passenger seat is easy to find:** it's in the browser's ≡ menu, with Mirrors, Trip log and AXEL, right under New Private Window. It also has its own button in the top bar, between Mirrors and AXEL. Press it again to go back to one page.
+- The Mirrors and AXEL buttons in the top bar sometimes did nothing when clicked: fixed.
+- Get it from **Settings → Update**, then close Glyde Browser and open it again.
+
+## 0.1.23 (28 December 2026)
+- **Glyde Browser is now Glyde's own build of Firefox:** faster, works on every site, uBlock Origin built in, Glyde's look, trip log, mirrors and AXEL. It wears the theme and colours you pick in Glyde, searches with DuckDuckGo, opens encrypted (https) pages only, blocks trackers, and sends nothing to Mozilla.
+- Your shortcuts stay: Ctrl+H the trip log, Ctrl+Shift+A mirrors, Ctrl+J AXEL, Ctrl+Alt+P the passenger seat (two pages side by side).
+- **The update brings it by itself** and takes the old browser away. Bookmarks from the old one aren't moved over: in the new browser, import them from another browser (Bookmarks > Manage bookmarks > Import and Backup > Import Data from Another Browser).
+
 ## 0.1.22 (24 December 2026)
 - **The drive line shows each app's own icon** instead of its first letter: Firefox's fox, the Files folder, and so on. An app without an icon still gets its letter.
 - **Glyde Browser has a new icon:** the blue G in a ring, the same as the Glyde OS logo.
