@@ -192,7 +192,12 @@ pub fn wall_name(w: &Wall) -> String {
 impl Desk {
     /// Super+W (back: with Shift): the desktop comes into view and the next wallpaper comes on.
     pub fn next_wallpaper(&mut self, step: i32) {
-        let walls = all_walls();
+        // a period goes round its own: its road and its photos; Today, all the others
+        let walls = if crate::era::on() {
+            std::iter::once(Wall::Live(LIVE[0].0.into())).chain(crate::era::photos().into_iter().map(Wall::Image)).collect()
+        } else {
+            all_walls()
+        };
         if walls.is_empty() {
             return;
         }
@@ -258,9 +263,8 @@ impl Desk {
         }
         if !c.put {
             c.put = true;
-            self.config.wallpaper = c.to.clone();
-            self.config.theme_road = false;
-            self.config.theme_photo = false;
+            let to = c.to.clone();
+            self.choose_wall(to);
             self.config.save();
             if matches!(self.config.wall(), Wall::Image(_)) {
                 // (when it is still being read, it comes by itself)
@@ -273,7 +277,7 @@ impl Desk {
         }
         let c = self.wall_change.as_mut().unwrap();
         if c.ready_at.is_none() {
-            let ready = !matches!(self.config.wallpaper, Wall::Image(_)) || self.wallpaper.texture.is_some() || c.asked.elapsed().as_secs_f32() > DOWN + 2.0 * WAIT;
+            let ready = !matches!(self.config.wall(), Wall::Image(_)) || self.wallpaper.texture.is_some() || c.asked.elapsed().as_secs_f32() > DOWN + 2.0 * WAIT;
             if !ready {
                 return 1.0;
             }
@@ -286,6 +290,24 @@ impl Desk {
         }
         let k = 1.0 - up;
         k * k * (3.0 - 2.0 * k)
+    }
+
+    /// A wallpaper chosen (Settings, Super+W): in a period, its road or one of its photos stays the
+    /// period's own; in Today, it is the wallpaper of your own.
+    pub fn choose_wall(&mut self, w: Wall) {
+        self.config.theme_road = w == Wall::Live("drive".into());
+        let photo = match &w {
+            Wall::Image(p) if crate::era::on() && crate::era::photos().contains(p) => Some(p.clone()),
+            _ => None,
+        };
+        self.config.theme_photo = photo.is_some();
+        match (photo, crate::era::year()) {
+            (Some(p), Some(y)) => {
+                self.config.photo.insert(y.into(), p);
+            }
+            _ if !crate::era::on() => self.config.wallpaper = w,
+            _ => {}
+        }
     }
 
     /// Start showing the configured wallpaper (a picture loads in the background).

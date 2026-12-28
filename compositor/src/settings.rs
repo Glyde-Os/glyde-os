@@ -898,21 +898,7 @@ impl Desk {
             Control::Close => self.close_settings(),
             Control::Theme(name) => self.set_theme(name),
             Control::Wall(w) => {
-                // (the Living Road is the theme's own road)
-                self.config.theme_road = w == Wall::Live("drive".into());
-                // a period's photo stays the period's: the wallpaper of your own is kept for Today
-                let photo = match &w {
-                    Wall::Image(p) if crate::era::on() && crate::era::photos().contains(p) => Some(p.clone()),
-                    _ => None,
-                };
-                self.config.theme_photo = photo.is_some();
-                match (photo, crate::era::year()) {
-                    (Some(p), Some(y)) => {
-                        self.config.photo.insert(y.into(), p);
-                    }
-                    _ if !crate::era::on() => self.config.wallpaper = w,
-                    _ => {}
-                }
+                self.choose_wall(w);
                 self.config.save();
                 self.load_wallpaper();
             }
