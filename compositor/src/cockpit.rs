@@ -314,7 +314,7 @@ impl Layout {
     /// A period dash: round buttons in a row, the first in the corner.
     fn round_button(&self, i: i32) -> Rect {
         let d = self.dash;
-        Rect::new((d.loc.x + d.size.w - 22 - 34 - i * 38, d.loc.y + (d.size.h - 34) / 2).into(), (34, 34).into())
+        Rect::new((d.loc.x + d.size.w - era::s(22) - era::s(34) - i * era::s(38), d.loc.y + (d.size.h - era::s(34)) / 2).into(), (era::s(34), era::s(34)).into())
     }
 
     fn axel_box(&self) -> Rect {
@@ -332,9 +332,9 @@ const TAB_ICON: i32 = 18;
 /// Gear tabs on the dash: number, icon, name. Names shrink, then go, when there are many gears.
 /// The last rectangle is the "+" tab.
 pub fn gear_tabs(text: &Text, l: &Layout, names: &[String]) -> Vec<(Rect, String)> {
-    let x0 = l.dash.loc.x + if era::on() { 26 } else { 10 };
+    let x0 = l.dash.loc.x + if era::on() { era::s(26) } else { 10 };
     let npx = era::tab_px();
-    let (pad, gap) = if era::on() { (16, 8) } else { (12, 2) };
+    let (pad, gap) = if era::on() { (12, 6) } else { (12, 2) };
     let limit = l.drive.loc.x - 16 - 40;
     let y = l.dash.loc.y + (dash_h() - tab_h()) / 2;
     let layout = |max_name: Option<i32>| {
@@ -1131,7 +1131,7 @@ pub fn paint(chrome: &Chrome, text: &Text, v: &View, t: f32) -> Vec<(Draw, f32)>
         let yc = r.loc.y + r.size.h / 2;
         if i == v.names.len() {
             if era::on() {
-                f.label("+", r.loc.x + r.size.w / 2, yc, 24.0, if v.hover == Some(i) { [1.0; 3] } else { era::rgb(look().dash_ink) }, Face::Ui, Align::Center);
+                f.label("+", r.loc.x + r.size.w / 2, yc, 18.0, if v.hover == Some(i) { [1.0; 3] } else { era::rgb(look().dash_ink) }, Face::Ui, Align::Center);
                 continue;
             }
             f.label("+", r.loc.x + r.size.w / 2, yc, 16.0, t_faint(), Face::Ui, Align::Center);
@@ -1146,7 +1146,7 @@ pub fn paint(chrome: &Chrome, text: &Text, v: &View, t: f32) -> Vec<(Draw, f32)>
         let wears = era::on();
         // (an app in its seat has a lit plate too; the keyboard's has the accent's letters)
         let plate = on || seated;
-        let pad = if wears { 16 } else { 12 };
+        let pad = 12;
         let ink = match (wears, plate) {
             (true, true) => era::rgb(look().tab_on),
             (true, false) => era::rgb(look().tab_off),
@@ -1616,7 +1616,7 @@ fn era_width(g: Gauge) -> i32 {
         Gauge::Ram => [34, 64, 64],
         Gauge::Cpu => [72, 76, 64],
     };
-    w[era::now().clamp(1, 3) - 1]
+    era::s(w[era::now().clamp(1, 3) - 1])
 }
 
 /// A period dash's own instruments: dials, a lamp, a glass of oil, and round buttons.
@@ -1629,7 +1629,7 @@ fn era_instruments(f: &mut Frame, chrome: &Chrome, v: &View, t: f32) {
     let button = |f: &mut Frame, r: Rect, name: &str, lit: bool, hover: bool| {
         f.push(Draw::Art(era::art(&format!("i_{name}{}", if lit { "_on" } else { "" })), r));
         if hover && !lit {
-            f.push_a(Draw::Round(inflate(r, 2), 19, [1.0, 0.95, 0.8, 1.0]), 0.35);
+            f.push_a(Draw::Round(inflate(r, 2), era::s(19), [1.0, 0.95, 0.8, 1.0]), 0.35);
         }
     };
     // AXEL's lights: they blink while he speaks, listens or thinks
@@ -1652,7 +1652,7 @@ fn era_instruments(f: &mut Frame, chrome: &Chrome, v: &View, t: f32) {
         let w = r.size.w;
         let face = Rect::new((r.loc.x, mid - w / 2).into(), (w, w).into());
         let c = (face.loc.x as f32 + w as f32 / 2.0, face.loc.y as f32 + w as f32 / 2.0 - 1.0);
-        let rad = w as f32 / 2.0 - if w > 60 { 2.5 } else { 2.0 };
+        let rad = w as f32 / 2.0 - if w > 40 { 2.0 } else { 1.5 };
         let (a0, a1) = if half { (-160.0, -20.0) } else { (-225.0, 45.0) };
         f.push(Draw::Hand(Hand::Needle, c, rad * 0.70, a0 + (a1 - a0) * seen(value).clamp(0.0, 1.0), needle));
         f.push(Draw::Art(era::art(name), face));
@@ -1668,42 +1668,42 @@ fn era_instruments(f: &mut Frame, chrome: &Chrome, v: &View, t: f32) {
                 let mut x = x0;
                 for ch in chrome.clock.chars() {
                     if ch == ':' {
-                        f.label(":", x + 4, mid - 1, 18.0, era::rgb(lk.dash_ink), Face::Brand, Align::Center);
-                        x += 8;
+                        f.label(":", x + era::s(4), mid - 1, era::sf(18.0), era::rgb(lk.dash_ink), Face::Brand, Align::Center);
+                        x += era::s(8);
                         continue;
                     }
-                    f.label(ch.to_string(), x + 9, mid, 19.0, hands, Face::Brand, Align::Center);
-                    f.push(Draw::Art(era::art("drum"), Rect::new((x - 1, mid - 18).into(), (20, 36).into())));
-                    x += 18;
+                    f.label(ch.to_string(), x + era::s(9), mid, era::sf(19.0), hands, Face::Brand, Align::Center);
+                    f.push(Draw::Art(era::art("drum"), Rect::new((x - 1, mid - era::s(18)).into(), (era::s(20), era::s(36)).into())));
+                    x += era::s(18);
                 }
             }
             Gauge::Clock => {
-                let face = Rect::new((r.loc.x, mid - 37).into(), (74, 74).into());
+                let face = Rect::new((r.loc.x, mid - era::s(37)).into(), (era::s(74), era::s(74)).into());
                 let c = (cx as f32, mid as f32 - 1.0);
                 let (h, m) = chrome.clock.split_once(':').and_then(|(h, m)| Some((h.parse::<f32>().ok()?, m.parse::<f32>().ok()?))).unwrap_or((0.0, 0.0));
-                f.push(Draw::Hand(Hand::Minute, c, 23.5, m * 6.0 - 90.0, hands));
-                f.push(Draw::Hand(Hand::Hour, c, 15.5, (h % 12.0 + m / 60.0) * 30.0 - 90.0, hands));
+                f.push(Draw::Hand(Hand::Minute, c, era::sf(23.5), m * 6.0 - 90.0, hands));
+                f.push(Draw::Hand(Hand::Hour, c, era::sf(15.5), (h % 12.0 + m / 60.0) * 30.0 - 90.0, hands));
                 f.push(Draw::Art(era::art("clock"), face));
             }
             Gauge::Cpu => dial(f, "cpu", r, chrome.cpu, false),
             Gauge::Net => dial(f, "net", r, chrome.net.unwrap_or(0.0), e > 1),
             Gauge::Ram if e == 1 => {
                 // oil in a glass
-                let x = cx - 16;
+                let x = cx - era::s(16);
                 let k = seen(chrome.mem).clamp(0.04, 1.0);
-                f.push(Draw::Art(era::art("glint"), Rect::new((x, mid - 33).into(), (32, 66).into())));
-                f.push(Draw::Level(era::art("oil"), Rect::new((x + 8, mid - 21).into(), (16, 40).into()), k));
-                f.push(Draw::Art(era::art("sight"), Rect::new((x, mid - 33).into(), (32, 66).into())));
+                f.push(Draw::Art(era::art("glint"), Rect::new((x, mid - era::s(33)).into(), (era::s(32), era::s(66)).into())));
+                f.push(Draw::Level(era::art("oil"), Rect::new((x + era::s(8), mid - era::s(21)).into(), (era::s(16), era::s(40)).into()), k));
+                f.push(Draw::Art(era::art("sight"), Rect::new((x, mid - era::s(33)).into(), (era::s(32), era::s(66)).into())));
             }
             Gauge::Ram => dial(f, "ram", r, chrome.mem, false),
             Gauge::Bat if e == 1 => {
                 // a lamp: its flame is the charge
                 let k = seen(chrome.bat.unwrap_or(0.0)).clamp(0.0, 1.0);
                 let s = 0.42 + 0.58 * k;
-                let (w, h) = ((52.0 * s) as i32, (66.0 * s) as i32);
-                let foot = mid + 13;
+                let (w, h) = ((era::sf(52.0) * s) as i32, (era::sf(66.0) * s) as i32);
+                let foot = mid + era::s(13);
                 let low = !chrome.on_battery || k > 0.2 || (t * 3.0).sin() > -0.2;
-                f.push(Draw::Art(era::art("lamp"), Rect::new((cx - 26, mid - 36).into(), (52, 66).into())));
+                f.push(Draw::Art(era::art("lamp"), Rect::new((cx - era::s(26), mid - era::s(36)).into(), (era::s(52), era::s(66)).into())));
                 if low {
                     f.push(Draw::Art(era::art("flame"), Rect::new((cx - w / 2, foot - h * 45 / 66).into(), (w, h).into())));
                 }
@@ -1714,18 +1714,18 @@ fn era_instruments(f: &mut Frame, chrome: &Chrome, v: &View, t: f32) {
                 let vol = if mute { 0.0 } else { vol.min(1.0) };
                 match e {
                     1 => {
-                        small(f, if mute { "mute".into() } else { pct(vol) }, cx - 4, mid + 28, 11.0);
-                        f.push_a(Draw::Art(era::art("horn"), Rect::new((r.loc.x, mid - 30).into(), (66, 50).into())), if mute { 0.45 } else { 1.0 });
+                        small(f, if mute { "mute".into() } else { pct(vol) }, cx - era::s(4), mid + era::s(22), 9.0);
+                        f.push_a(Draw::Art(era::art("horn"), Rect::new((r.loc.x, mid - era::s(30)).into(), (era::s(66), era::s(50)).into())), if mute { 0.45 } else { 1.0 });
                     }
                     2 => {
-                        let top = mid - 36;
-                        f.push(Draw::Hand(Hand::Lever, (r.loc.x as f32 + 43.0, top as f32 + 50.0), 49.0, -160.0 + 140.0 * vol, [0.906, 0.812, 0.557]));
-                        f.push(Draw::Art(era::art("quad"), Rect::new((r.loc.x, top).into(), (86, 66).into())));
+                        let top = mid - era::s(36);
+                        f.push(Draw::Hand(Hand::Lever, (r.loc.x as f32 + era::sf(43.0), top as f32 + era::sf(50.0)), era::sf(49.0), -160.0 + 140.0 * vol, [0.906, 0.812, 0.557]));
+                        f.push(Draw::Art(era::art("quad"), Rect::new((r.loc.x, top).into(), (era::s(86), era::s(66)).into())));
                     }
                     _ => {
-                        let top = mid - 31;
-                        f.push(Draw::Hand(Hand::Mark, (r.loc.x as f32 + 26.0, top as f32 + 25.0), 18.0, -225.0 + 270.0 * vol, era::rgb(lk.dash_ink)));
-                        f.push(Draw::Art(era::art("knob"), Rect::new((r.loc.x, top).into(), (52, 60).into())));
+                        let top = mid - era::s(31);
+                        f.push(Draw::Hand(Hand::Mark, (r.loc.x as f32 + era::sf(26.0), top as f32 + era::sf(25.0)), era::sf(18.0), -225.0 + 270.0 * vol, era::rgb(lk.dash_ink)));
+                        f.push(Draw::Art(era::art("knob"), Rect::new((r.loc.x, top).into(), (era::s(52), era::s(60)).into())));
                     }
                 }
             }
@@ -1733,18 +1733,18 @@ fn era_instruments(f: &mut Frame, chrome: &Chrome, v: &View, t: f32) {
     }
     if e == 3 {
         // black plates with gold edges let into the metal
-        let plate = |f: &mut Frame, x0: i32, x1: i32| f.push(Draw::Plate(era::art("plate"), Rect::new((x0, mid - 34).into(), (x1 - x0, 70).into()), 14));
+        let plate = |f: &mut Frame, x0: i32, x1: i32| f.push(Draw::Plate(era::art("plate"), Rect::new((x0, mid - era::s(34)).into(), (x1 - x0, era::s(70)).into()), 14));
         let all = instruments(f.text, l, chrome);
         if let (Some(a), Some(b)) = (all.last(), all.first()) {
-            plate(f, a.1.loc.x - 18, b.1.loc.x + b.1.size.w + 18);
+            plate(f, a.1.loc.x - era::s(18), b.1.loc.x + b.1.size.w + era::s(18));
         }
         let first = if v.greeter.is_some() { l.axel_box() } else { l.claude_button() };
-        plate(f, first.loc.x - 14, l.dash.loc.x + l.dash.size.w - 8);
-        plate(f, l.drive.loc.x - 20, l.drive.loc.x + l.drive.size.w + 20);
+        plate(f, first.loc.x - era::s(14), l.dash.loc.x + l.dash.size.w - era::s(8));
+        plate(f, l.drive.loc.x - era::s(20), l.drive.loc.x + l.drive.size.w + era::s(20));
         if v.greeter.is_none() {
             let tabs = gear_tabs(f.text, l, v.names);
             if let (Some(a), Some(b)) = (tabs.first(), tabs.last()) {
-                plate(f, a.0.loc.x - 18, b.0.loc.x + b.0.size.w + 14);
+                plate(f, a.0.loc.x - era::s(18), b.0.loc.x + b.0.size.w + era::s(14));
             }
         }
     }
@@ -1867,8 +1867,8 @@ pub fn instruments(text: &Text, l: &Layout, chrome: &Chrome) -> Vec<(Gauge, Rect
     let floor = l.drive.loc.x + l.drive.size.w + 20;
     let mut out = Vec::new();
     let mut x = l.claude_button().loc.x - 16;
-    let y = l.dash.loc.y + 6;
-    let h = dash_h() - 12;
+    let y = l.dash.loc.y + if era::on() { 4 } else { 6 };
+    let h = dash_h() - if era::on() { 8 } else { 12 };
     if era::on() {
         let mut all = vec![Gauge::Clock, Gauge::Vol, Gauge::Net];
         if chrome.bat.is_some() {
@@ -1876,8 +1876,8 @@ pub fn instruments(text: &Text, l: &Layout, chrome: &Chrome) -> Vec<(Gauge, Rect
         }
         all.extend([Gauge::Ram, Gauge::Cpu]);
         // (black and gold: between plates, with room for their edges)
-        let gap = if era::now() == 3 { 9 } else { 12 };
-        x -= if era::now() == 3 { 22 } else { 4 };
+        let gap = if era::now() == 3 { 6 } else { 8 };
+        x -= if era::now() == 3 { 15 } else { 3 };
         for g in all {
             let w = era_width(g);
             if x - w < floor || (g == Gauge::Clock && chrome.clock.is_empty()) {

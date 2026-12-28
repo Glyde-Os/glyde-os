@@ -20,6 +20,13 @@ def art(era, name, w, h, body, k=3.0, x=0.0, y=0.0):
     svg = f'<svg xmlns="http://www.w3.org/2000/svg" width="{w*k:.0f}" height="{h*k:.0f}" viewBox="{x} {y} {w} {h}"><defs>{DEFS[era]}</defs>{body}</svg>'
     os.makedirs(f"{OUT}/{era}", exist_ok=True)
     f = f"{TMP}/{era}-{name}.svg"; open(f, "w").write(svg); jobs.append((f, f"{OUT}/{era}/{name}.png"))
+# the dash is shown at K of its drawn height (compositor/src/era.rs K): its background is drawn
+# that much wider, so its pattern keeps its shape when the screen's width is fitted to it
+K = 56 / 84; WD = round(W / K)
+def wide(fn):
+    old = d.W; d.W = WD
+    try: return fn()
+    finally: d.W = old
 def run(j):
     subprocess.run(["rsvg-convert", "--unlimited", "-o", j[1], j[0]], check=True, env={**os.environ, "FONTCONFIG_FILE": f"{TMP}/fonts.conf"})
 
@@ -54,9 +61,9 @@ def y1900():
     g = s[s.index('<g transform="translate('):]; g = g[:g.index("</g>") + 4]; art(E, "car", 140, 160, re.sub(r'translate\([^)]*\) scale\([^)]*\)', "translate(70 156)", g), 4)
     b = "".join(f'<path d="M{40+i*7} 78 C{40+i*7+(i-3)*3} 50 {40+i*7+(i-3)*9} 34 {40+i*7+(i-3)*15} {14+abs(i-3)*7}" fill="none" stroke="{ink}" stroke-width="2.6"/>' for i in range(7)) + "".join(circ(61 + (i - 3) * 22, 14 + abs(i - 3) * 7, 6, "#c8553a", f'stroke="{ink}" stroke-width="2"') for i in (1, 3, 5)); art(E, "grass", 122, 80, b, 2)
     # the dash
-    s = dash1900(); i = s.index('<rect x="26.0"'); base = s[:i]
-    for x in (12, 610, 1096, W - 12): base = base.replace(screw(x, T + 18, x % 90), "")
-    art(E, "dash", W, D, base, 2, 0, T)
+    s = wide(dash1900); i = s.index('<rect x="26.0"'); base = s[:i]
+    for x in (12, 610, 1096, WD - 12): base = base.replace(screw(x, T + 18, x % 90), "")
+    art(E, "dash", WD, D, base, 2, 0, T)
     for n, c, o2 in (("on", "#fbf1d8", 1), ("off", "#e6d3a8", 1)): art(E, f"tab_{n}", 80, 46, rect(0, 3, 80, 42, "#000", 21, 'opacity=".4"') + rect(0, 1, 80, 42, "url(#brass)", 21) + rect(3, 4, 74, 36, c, 18, f'stroke="{ink}" stroke-opacity=".55"'))
     art(E, "drive", 120, 48, rect(0, 2, 120, 46, "#000", 6, 'opacity=".4"') + rect(0, 0, 120, 46, "url(#brass)", 6) + rect(5, 5, 110, 36, "#f6e9c9", 3) + "".join(line(5, 13 + i * 10, 115, 13 + i * 10, "#b59a66", .5, 'opacity=".35"') for i in range(3)))
     en = "url(#enamel)"
@@ -90,7 +97,7 @@ def y1910():
     s = scene1910(); g = s[s.index('<g transform="translate(', s.index('<ellipse cx="0" cy="2"') - 80):]; g = g[:g.index("</g>") + 4]; art(E, "car", 176, 156, re.sub(r'translate\([^)]*\) scale\([^)]*\)', "translate(88 144)", g), 4)
     i = s.index('<g transform="translate(300 486)'); art(E, "farm", 160, 72, re.sub(r'translate\([^)]*\) scale\([^)]*\)', "translate(4 70)", s[i:s.index("</g>", i) + 4]), 2)
     art(E, "post", 30, 60, rect(9, 8, 12, 52, "#efe6d2", 2, 'stroke="#8d7d63" stroke-width="1"') + rect(9, 8, 12, 9, "#9e2f22", 2), 3)
-    s = dash1910(); art(E, "dash", W, D, s[:s.index('<rect x="26.0"')], 2, 0, T)
+    s = wide(dash1910); art(E, "dash", WD, D, s[:s.index('<rect x="26.0"')], 2, 0, T)
     for n, c in (("on", "#f5ecd6"), ("off", "url(#leather)")): art(E, f"tab_{n}", 80, 40, rect(0, 0, 80, 40, "url(#brass)", 4) + rect(2.5, 2.5, 75, 35, c, 2.5) + (line(8, 34, 72, 34, "#9e2f22", 2) if n == "on" else ""))
     art(E, "drive", 120, 46, rect(0, 0, 120, 46, "url(#brass)", 23) + rect(4, 4, 112, 38, "#f5ecd6", 19, 'stroke="#1d1a16" stroke-opacity=".4"'))
     en, br = "url(#enamel)", "Federo"
@@ -111,7 +118,7 @@ def y1920():
     art(E, "glow", 200, 200, circ(100, 100, 100, "url(#glow)"), 1.5)
     g = s[s.index('<g transform="translate(', s.index('<ellipse cx="0" cy="2" rx="92"') - 80):]; g = g[:g.rindex("</g>") + 4]; art(E, "car", 196, 182, re.sub(r'translate\([^)]*\) scale\([^)]*\)', "translate(98 168)", g, count=1), 4)
     b = "".join(rect(8 + i * 22, 30 - (i % 3) * 8, 18, 90, "#10222b", 0, f'stroke="{gold}" stroke-width="1.4"') for i in range(5)); art(E, "fence", 124, 64, "".join(rect(6 + i * 14, 14 if i % 2 else 22, 4, 50, gold) for i in range(8)) + rect(0, 30, 124, 3, gold) + rect(0, 52, 124, 3, gold), 2)
-    s = dash1920(); art(E, "dash", W, D, s[:s.index("<polygon")], 2, 0, T)
+    s = wide(dash1920); art(E, "dash", WD, D, s[:s.index("<polygon")], 2, 0, T)
     art(E, "plate", 120, 70, (poly([(12, 4), (108, 4), (108, 11), (119, 11), (119, 61), (108, 61), (108, 68), (12, 68), (12, 61), (1, 61), (1, 11), (12, 11)], "#000", 'opacity=".45"') + poly([(12, 2), (108, 2), (108, 9), (119, 9), (119, 59), (108, 59), (108, 66), (12, 66), (12, 59), (1, 59), (1, 9), (12, 9)], "#0d1214", f'stroke="{gold}" stroke-width="1.8"')))
     for n, c, k in (("on", "url(#bakeon)", gold), ("off", "url(#bake)", "#4a4034")): art(E, f"tab_{n}", 80, 38, rect(.5, .5, 79, 37, c, 3, f'stroke="{k}"'))
     art(E, "drive", 120, 40, rect(.5, .5, 119, 39, "url(#lit)", 2, f'stroke="{gold}" stroke-width="1"'))

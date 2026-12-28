@@ -198,22 +198,32 @@ pub fn recolour(css: &str) -> String {
 
 // ---- the dash's measures
 
+/// A period dash is drawn at this part of the size it was first drawn at (84 high): all of it
+/// alike, its dials, knobs, plates and buttons.
+pub const K: f32 = 56.0 / 84.0;
+/// A measure of the first drawing, at the dash's size now.
+pub fn s(x: i32) -> i32 {
+    (x as f32 * K).round() as i32
+}
+pub fn sf(x: f32) -> f32 {
+    x * K
+}
 pub fn dash_h() -> i32 {
-    if on() { 84 } else { 52 }
+    if on() { s(84) } else { 52 }
 }
 pub fn tab_h() -> i32 {
-    [34, 46, 40, 38][now()]
+    [34, s(46), s(40), s(38)][now()]
 }
 pub fn drive_h() -> i32 {
-    [34, 48, 46, 40][now()]
+    [34, 34, 32, 30][now()]
 }
 /// How large an app's name is on the dash.
 pub fn tab_px() -> f32 {
-    [13.0, 16.0, 17.0, 16.0][now()]
+    [13.0, 13.5, 14.0, 13.5][now()]
 }
 /// And the drive line's words.
 pub fn line_px() -> f32 {
-    [13.0, 16.0, 17.0, 15.0][now()]
+    [13.0, 13.5, 14.0, 13.0][now()]
 }
 
 // ---- pictures on the graphics chip
@@ -405,8 +415,10 @@ impl Art {
     pub fn frame9(&mut self, r: &mut GlesRenderer, name: &str, dst: Rect, edge: i32, scale: f64, a: f32, out: &mut Vec<CockpitElement>) {
         let Some((w, h, k)) = size_of(name) else { return };
         let to = |n: i32| ((n as f64 / k as f64) * scale).round().max(3.0) as i32;
-        let (w, h) = (to(w), to(h));
-        let e = ((edge as f64 * scale).round() as i32).min(w / 2 - 1).min(h / 2 - 1).min(dst.size.w / 2).min(dst.size.h / 2).max(1);
+        // (a plate lower than its picture, like a period dash's tabs: the picture made smaller, corners too)
+        let fit = (dst.size.h as f64 / to(h) as f64).min(1.0);
+        let (w, h) = (((to(w) as f64) * fit).round().max(3.0) as i32, ((to(h) as f64) * fit).round().max(3.0) as i32);
+        let e = ((edge as f64 * scale * fit).round() as i32).min(w / 2 - 1).min(h / 2 - 1).min(dst.size.w / 2).min(dst.size.h / 2).max(1);
         let Some(t) = self.get(r, name, w, h) else { return };
         let (dx, dw) = ([dst.loc.x, dst.loc.x + e, dst.loc.x + dst.size.w - e], [e, dst.size.w - 2 * e, e]);
         let (dy, dh) = ([dst.loc.y, dst.loc.y + e, dst.loc.y + dst.size.h - e], [e, dst.size.h - 2 * e, e]);
