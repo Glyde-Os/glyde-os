@@ -42,6 +42,64 @@ pub const ERAS: &[(&str, &str, &str)] = &[
 
 static ERA: AtomicUsize = AtomicUsize::new(0);
 
+// ---- the photo's colours: a period photo on screen lends the bar its colours
+
+/// (its shadows, middle, lights; its lamp colour), from the photo worn
+static TINT: std::sync::Mutex<Option<([[f32; 3]; 3], [f32; 3])>> = std::sync::Mutex::new(None);
+static TINT_GEN: AtomicUsize = AtomicUsize::new(0);
+
+/// How strongly the bar's pictures take the photo's colours.
+const TINT_MIX: f32 = 0.6;
+
+pub fn set_tint(t: Option<([[f32; 3]; 3], [f32; 3])>) {
+    let mut now = TINT.lock().unwrap();
+    if *now != t {
+        *now = t;
+        TINT_GEN.fetch_add(1, Ordering::Relaxed);
+    }
+}
+pub fn tint() -> Option<([[f32; 3]; 3], [f32; 3])> {
+    *TINT.lock().unwrap()
+}
+fn luma(c: [f32; 3]) -> f32 {
+    0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+}
+/// The colours of a photo (RGBA pixels): its darkest, middle and lightest thirds, a little richer,
+/// and its lamp colour: the most colourful of its bright parts.
+pub fn tint_of(px: &[u8]) -> ([[f32; 3]; 3], [f32; 3]) {
+    let mut c: Vec<[f32; 3]> = px.chunks_exact(4).step_by(53).map(|p| [p[0] as f32 / 255.0, p[1] as f32 / 255.0, p[2] as f32 / 255.0]).collect();
+    if c.len() < 9 {
+        return ([[0.1; 3], [0.5; 3], [0.9; 3]], [0.85, 0.65, 0.3]);
+    }
+    c.sort_by(|a, b| luma(*a).total_cmp(&luma(*b)));
+    let mean = |s: &[[f32; 3]]| {
+        let n = s.len() as f32;
+        let m = s.iter().fold([0.0; 3], |m, c| [m[0] + c[0], m[1] + c[1], m[2] + c[2]]);
+        let m = [m[0] / n, m[1] / n, m[2] / n];
+        let l = luma(m);
+        m.map(|v| (l + (v - l) * 1.35).clamp(0.0, 1.0))
+    };
+    let n = c.len();
+    let three = [mean(&c[..n / 3]), mean(&c[n / 3..2 * n / 3]), mean(&c[2 * n / 3..])];
+    let sat = |c: &[f32; 3]| c.iter().cloned().fold(0.0, f32::max) - c.iter().cloned().fold(1.0, f32::min);
+    let mut bright: Vec<[f32; 3]> = c[n * 3 / 5..].to_vec();
+    bright.sort_by(|a, b| sat(b).total_cmp(&sat(a)));
+    let lamp = mean(&bright[..(bright.len() / 10).max(1)]);
+    // a lamp too pale to see as a colour: the lights' own colour, made richer
+    let lamp = if sat(&lamp) < 0.12 { three[2] } else { lamp };
+    (three, lamp)
+}
+/// One picture pixel (straight alpha) in the photo's colours.
+fn tinted(p: &mut [u8; 4], t: &[[f32; 3]; 3]) {
+    let c = [p[0] as f32 / 255.0, p[1] as f32 / 255.0, p[2] as f32 / 255.0];
+    let l = luma(c);
+    let (a, b, k) = if l < 0.5 { (t[0], t[1], l * 2.0) } else { (t[1], t[2], l * 2.0 - 1.0) };
+    for i in 0..3 {
+        let to = a[i] + (b[i] - a[i]) * k;
+        p[i] = ((c[i] + (to - c[i]) * TINT_MIX).clamp(0.0, 1.0) * 255.0).round() as u8;
+    }
+}
+
 /// 0 today, 1: 1900, 2: 1910, 3: 1920.
 pub fn now() -> usize {
     ERA.load(Ordering::Relaxed)
@@ -251,6 +309,8 @@ type Tex = TextureBuffer<GlesTexture>;
 #[derive(Default)]
 pub struct Art {
     era: usize,
+    /// the photo's colours it was drawn in (TINT_GEN)
+    tint: usize,
     tex: HashMap<(String, i32, i32), Tex>,
     needles: HashMap<(i32, i32, u8, [u8; 3]), Tex>,
     ground: Vec<PixelShaderElement>,
@@ -279,7 +339,11 @@ fn find(name: &str) -> Option<&'static (&'static str, f32, &'static [u8])> {
 /// The picture, shrunk to w by h pixels, its colours multiplied by its cover (as the chip wants them).
 fn pixels(name: &str, w: i32, h: i32) -> Option<Vec<u8>> {
     let mut img = image::load_from_memory(find(name)?.2).ok()?.to_rgba8();
+    let t = tint();
     for p in img.pixels_mut() {
+        if let Some((t, _)) = &t {
+            tinted(&mut p.0, t);
+        }
         let a = p.0[3] as u32;
         for c in &mut p.0[..3] {
             *c = (*c as u32 * a / 255) as u8;
@@ -390,9 +454,10 @@ fn pick(n: f32) -> f32 {
 impl Art {
     /// Another theme: the last one's pictures leave the chip.
     fn fresh(&mut self) {
-        if self.era != now() || self.needles.len() > 160 || self.tex.len() > 260 {
+        let tint = TINT_GEN.load(Ordering::Relaxed);
+        if self.era != now() || self.tint != tint || self.needles.len() > 160 || self.tex.len() > 260 {
             let program = self.program.take();
-            *self = Art { era: now(), program, failed: self.failed, ..Default::default() };
+            *self = Art { era: now(), tint, program, failed: self.failed, ..Default::default() };
         }
     }
     pub fn frame(&mut self) {

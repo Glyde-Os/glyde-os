@@ -86,6 +86,9 @@ pub fn set_accent(name: &str) {
 }
 
 pub fn accent_rgb() -> [f32; 3] {
+    if let Some((_, lamp)) = era::tint().filter(|_| era::on()) {
+        return lamp;
+    }
     if let Some(a) = look().accent {
         return era::rgb(a);
     }

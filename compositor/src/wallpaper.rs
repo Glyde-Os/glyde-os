@@ -292,6 +292,9 @@ impl Desk {
     pub fn load_wallpaper(&mut self) {
         self.wallpaper.texture = None;
         self.wallpaper.pending = None;
+        if !matches!(self.config.wall(), Wall::Image(_)) || !crate::era::on() {
+            crate::era::set_tint(None);
+        }
         if let Wall::Image(p) = &self.config.wall() {
             let (p, size, tx) = (p.clone(), (self.pixels.w, self.pixels.h), self.wallpaper.tx.clone());
             std::thread::spawn(move || {
@@ -344,7 +347,10 @@ impl Desk {
                 }
             }
         }
-        let Some((px, (w, h), _)) = self.wallpaper.pending.take() else { return };
+        let Some((px, (w, h), path)) = self.wallpaper.pending.take() else { return };
+        // a period's own photo lends the bar its colours; any other picture, none
+        let own = crate::era::on() && crate::era::photos().contains(&path);
+        crate::era::set_tint(own.then(|| crate::era::tint_of(&px)));
         let Some(backend) = self.backend.as_mut() else { return };
         let renderer = backend.renderer();
         match renderer.import_memory(&px, Fourcc::Abgr8888, Size::from((w, h)), false) {
