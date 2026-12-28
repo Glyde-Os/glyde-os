@@ -77,6 +77,8 @@ impl Desk {
             }
         }
         self.load_wallpaper();
+        // (Settings open at the wallpapers: this period's own are shown now)
+        self.load_thumbs_if_wallpaper();
         self.chrome.sweep();
         self.needs_redraw = true;
     }

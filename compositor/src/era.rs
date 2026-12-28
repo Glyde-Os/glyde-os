@@ -196,11 +196,22 @@ pub fn recolour(css: &str) -> String {
     out
 }
 
-/// The period's photo, a still wallpaper (~/.local/share/glyde/era/photo-YEAR.jpg), when there is one.
-pub fn photo() -> Option<std::path::PathBuf> {
-    let year = ["", "1900", "1910", "1920", "1930"].get(now()).copied().filter(|y| !y.is_empty())?;
-    let p = crate::state::data_home().join(format!("glyde/era/photo-{year}.jpg"));
-    p.is_file().then_some(p)
+/// The period worn, by its year.
+pub fn year() -> Option<&'static str> {
+    ["", "1900", "1910", "1920", "1930"].get(now()).copied().filter(|y| !y.is_empty())
+}
+
+/// The period's own photos, its wallpapers (~/.local/share/glyde/era/YEAR/), by name.
+pub fn photos() -> Vec<std::path::PathBuf> {
+    let Some(year) = year() else { return Vec::new() };
+    let Ok(entries) = std::fs::read_dir(crate::state::data_home().join("glyde/era").join(year)) else { return Vec::new() };
+    let mut all: Vec<_> = entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().and_then(|x| x.to_str()).is_some_and(|x| ["jpg", "jpeg", "png"].contains(&x.to_ascii_lowercase().as_str())))
+        .collect();
+    all.sort();
+    all
 }
 
 // ---- the dash's measures

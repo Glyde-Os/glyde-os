@@ -188,9 +188,11 @@ impl Settings {
     }
 
     fn walls(&self) -> impl Iterator<Item = Wall> + '_ {
-        // (in a period, its photo first)
-        let photo = crate::era::photo().filter(|_| crate::era::on()).map(Wall::Image);
-        wallpaper::LIVE.iter().map(|(n, _)| Wall::Live((*n).into())).chain(photo).chain(self.pictures.iter().cloned().map(Wall::Image))
+        // a period has its own: its road and its photos; Today has all the others
+        let era = crate::era::on();
+        let period = era.then(crate::era::photos).unwrap_or_default();
+        let others = (!era).then(|| wallpaper::LIVE.iter().skip(1).map(|(n, _)| Wall::Live((*n).into())).chain(self.pictures.iter().cloned().map(Wall::Image)));
+        std::iter::once(Wall::Live(wallpaper::LIVE[0].0.into())).chain(period.into_iter().map(Wall::Image)).chain(others.into_iter().flatten())
     }
 
     /// The wallpapers' columns, and rows that fit.
@@ -339,6 +341,7 @@ impl Settings {
         // header of the section
         let (title, about) = match self.section {
             THEME => ("Theme", "A drive through the years. The bar, the road, the letters, the apps and the lock screen change together."),
+            WALLPAPER if crate::era::on() => ("Wallpaper", "This period's own: its road, or one of its photos. All the others are in Today's look."),
             WALLPAPER => ("Wallpaper", "Pictures from Pictures/Wallpapers, or a live one. Scroll for more."),
             LOOK if crate::era::on() => ("Look", "This theme brings its own colours. The accent below is for Today's look (Settings > Theme)."),
             LOOK => ("Look", "The accent colour lights the dash, the scanner light and the selection."),
@@ -395,7 +398,6 @@ impl Settings {
                     let on = *w == cx.wall;
                     let name = match w {
                         Wall::Live(n) => wallpaper::LIVE.iter().find(|l| l.0 == n).map(|l| l.1.to_string()).unwrap_or_default(),
-                        Wall::Image(p) if p.parent().is_some_and(|d| d.ends_with("glyde/era")) => "Period photo".to_string(),
                         Wall::Image(p) => p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default(),
                     };
                     let name = c::fit(text, &name, 12.0, Face::Ui, r.size.w);
@@ -899,10 +901,17 @@ impl Desk {
                 // (the Living Road is the theme's own road)
                 self.config.theme_road = w == Wall::Live("drive".into());
                 // a period's photo stays the period's: the wallpaper of your own is kept for Today
-                let photo = crate::era::on() && crate::era::photo().is_some_and(|p| w == Wall::Image(p));
-                self.config.theme_photo = photo;
-                if !photo {
-                    self.config.wallpaper = w;
+                let photo = match &w {
+                    Wall::Image(p) if crate::era::on() && crate::era::photos().contains(p) => Some(p.clone()),
+                    _ => None,
+                };
+                self.config.theme_photo = photo.is_some();
+                match (photo, crate::era::year()) {
+                    (Some(p), Some(y)) => {
+                        self.config.photo.insert(y.into(), p);
+                    }
+                    _ if !crate::era::on() => self.config.wallpaper = w,
+                    _ => {}
                 }
                 self.config.save();
                 self.load_wallpaper();
@@ -1101,7 +1110,7 @@ impl Desk {
         self.needs_redraw = true;
     }
 
-    fn load_thumbs_if_wallpaper(&mut self) {
+    pub fn load_thumbs_if_wallpaper(&mut self) {
         if self.settings.as_ref().is_some_and(|s| s.section == WALLPAPER) {
             self.load_thumbs();
         }

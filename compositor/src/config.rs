@@ -17,6 +17,8 @@ pub struct Config {
     pub theme_road: bool,
     /// in a period: its own photo is the wallpaper (when theme_road is off)
     pub theme_photo: bool,
+    /// which of a period's photos (by its year)
+    pub photo: std::collections::BTreeMap<String, PathBuf>,
     /// accent colour name, see cockpit::ACCENTS
     pub accent: String,
     /// "auto" (Super in a real session, Alt when nested), "alt" or "super"
@@ -66,7 +68,7 @@ pub struct Config {
 
 impl Default for Config {
     fn default() -> Self {
-        Self { wallpaper: Wall::Live("drive".into()), theme: "today".into(), theme_road: true, theme_photo: false, accent: "cyan".into(), mod_key: "auto".into(), keyboard: String::new(), lock_after: 10, lock: "auto".into(), screen_off: 15, ignition: true, dashboard: false, dash_top: false, dash_clear: false, axel_voice: "always".into(), dnd: false, music: true, weather: String::new(), screens: "mirror".into(), scale: "auto".into(), dress: true, updates: true, binds: crate::binds::defaults(), calendar: String::new(), resume: true, brain: String::new(), split: crate::cockpit::SPLIT }
+        Self { wallpaper: Wall::Live("drive".into()), theme: "today".into(), theme_road: true, theme_photo: false, photo: Default::default(), accent: "cyan".into(), mod_key: "auto".into(), keyboard: String::new(), lock_after: 10, lock: "auto".into(), screen_off: 15, ignition: true, dashboard: false, dash_top: false, dash_clear: false, axel_voice: "always".into(), dnd: false, music: true, weather: String::new(), screens: "mirror".into(), scale: "auto".into(), dress: true, updates: true, binds: crate::binds::defaults(), calendar: String::new(), resume: true, brain: String::new(), split: crate::cockpit::SPLIT }
     }
 }
 
@@ -101,6 +103,9 @@ impl Config {
                 "theme" => c.theme = if crate::era::known(v) { v.into() } else { "today".into() },
                 "theme_road" => c.theme_road = v != "off",
                 "theme_photo" => c.theme_photo = v == "on",
+                k if k.starts_with("photo_") && !v.is_empty() => {
+                    c.photo.insert(k["photo_".len()..].to_string(), v.into());
+                }
                 "accent" => c.accent = v.into(),
                 "mod" => c.mod_key = v.into(),
                 "keyboard" => c.keyboard = v.into(),
@@ -140,10 +145,13 @@ impl Config {
             return Wall::Live("drive".into());
         }
         if crate::era::on() && self.theme_photo {
-            if let Some(p) = crate::era::photo() {
-                return Wall::Image(p);
-            }
-            return Wall::Live("drive".into());
+            // the one chosen in this period, or its first
+            let all = crate::era::photos();
+            let chosen = crate::era::year().and_then(|y| self.photo.get(y)).filter(|p| all.contains(p));
+            return match chosen.or(all.first()) {
+                Some(p) => Wall::Image(p.clone()),
+                None => Wall::Live("drive".into()),
+            };
         }
         self.wallpaper.clone()
     }
@@ -171,6 +179,7 @@ impl Config {
             "# the look: today, 1900, 1910, 1920; and whether a period's own road is the wallpaper (on), or the one above (off), or its photo (theme_photo on)\ntheme = {}\ntheme_road = {}\ntheme_photo = {}\n",
             self.theme, on(self.theme_road), on(self.theme_photo)
         );
+        let text = self.photo.iter().fold(text, |t, (y, p)| t + &format!("photo_{y} = {}\n", p.display()));
         let text = text + "# your own keys, with Super\n" + &binds;
         let p = path();
         if let Some(dir) = p.parent() {
