@@ -428,7 +428,7 @@ impl Desk {
     }
 
     pub fn prepare_road(&mut self) {
-        if self.config.wallpaper == crate::config::Wall::Live("drive".into()) {
+        if self.config.wall() == crate::config::Wall::Live("drive".into()) || self.config.wallpaper == crate::config::Wall::Live("drive".into()) {
             self.compile_road();
         }
     }

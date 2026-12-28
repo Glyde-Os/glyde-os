@@ -65,7 +65,7 @@ pub fn init(event_loop: &smithay::reexports::calloop::LoopHandle<'static, Desk>)
                         state.wallpaper.thumbs.push(pic);
                         state.needs_redraw = true;
                     }
-                } else if state.config.wallpaper == Wall::Image(pic.2.clone()) {
+                } else if state.config.wall() == Wall::Image(pic.2.clone()) {
                     state.wallpaper.pending = Some(pic);
                     state.needs_redraw = true;
                 } else if state.wall_change.as_ref().is_some_and(|c| c.to == Wall::Image(pic.2.clone())) {
@@ -260,8 +260,9 @@ impl Desk {
             c.put = true;
             self.config.wallpaper = c.to.clone();
             self.config.theme_road = false;
+            self.config.theme_photo = false;
             self.config.save();
-            if matches!(self.config.wallpaper, Wall::Image(_)) {
+            if matches!(self.config.wall(), Wall::Image(_)) {
                 // (when it is still being read, it comes by itself)
                 self.wallpaper.texture = None;
                 self.wallpaper.pending = self.wallpaper.ahead.take();
@@ -291,7 +292,7 @@ impl Desk {
     pub fn load_wallpaper(&mut self) {
         self.wallpaper.texture = None;
         self.wallpaper.pending = None;
-        if let Wall::Image(p) = &self.config.wallpaper {
+        if let Wall::Image(p) = &self.config.wall() {
             let (p, size, tx) = (p.clone(), (self.pixels.w, self.pixels.h), self.wallpaper.tx.clone());
             std::thread::spawn(move || {
                 if let Some((px, sz)) = decode(&p, size) {

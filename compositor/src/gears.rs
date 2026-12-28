@@ -51,7 +51,8 @@ impl Desk {
         }
         self.journey = None;
         self.config.theme = name.into();
-        self.config.theme_road = true;
+        // (photos chosen once: each period then shows its own)
+        self.config.theme_road = !(self.config.theme_photo && name != "today");
         self.config.save();
         self.wear_theme(name);
     }

@@ -188,7 +188,9 @@ impl Settings {
     }
 
     fn walls(&self) -> impl Iterator<Item = Wall> + '_ {
-        wallpaper::LIVE.iter().map(|(n, _)| Wall::Live((*n).into())).chain(self.pictures.iter().cloned().map(Wall::Image))
+        // (in a period, its photo first)
+        let photo = crate::era::photo().filter(|_| crate::era::on()).map(Wall::Image);
+        wallpaper::LIVE.iter().map(|(n, _)| Wall::Live((*n).into())).chain(photo).chain(self.pictures.iter().cloned().map(Wall::Image))
     }
 
     /// The wallpapers' columns, and rows that fit.
@@ -393,6 +395,7 @@ impl Settings {
                     let on = *w == cx.wall;
                     let name = match w {
                         Wall::Live(n) => wallpaper::LIVE.iter().find(|l| l.0 == n).map(|l| l.1.to_string()).unwrap_or_default(),
+                        Wall::Image(p) if p.parent().is_some_and(|d| d.ends_with("glyde/era")) => "Period photo".to_string(),
                         Wall::Image(p) => p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default(),
                     };
                     let name = c::fit(text, &name, 12.0, Face::Ui, r.size.w);
@@ -895,7 +898,12 @@ impl Desk {
             Control::Wall(w) => {
                 // (the Living Road is the theme's own road)
                 self.config.theme_road = w == Wall::Live("drive".into());
-                self.config.wallpaper = w;
+                // a period's photo stays the period's: the wallpaper of your own is kept for Today
+                let photo = crate::era::on() && crate::era::photo().is_some_and(|p| w == Wall::Image(p));
+                self.config.theme_photo = photo;
+                if !photo {
+                    self.config.wallpaper = w;
+                }
                 self.config.save();
                 self.load_wallpaper();
             }

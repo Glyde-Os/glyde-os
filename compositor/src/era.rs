@@ -196,6 +196,13 @@ pub fn recolour(css: &str) -> String {
     out
 }
 
+/// The period's photo, a still wallpaper (~/.local/share/glyde/era/photo-YEAR.jpg), when there is one.
+pub fn photo() -> Option<std::path::PathBuf> {
+    let year = ["", "1900", "1910", "1920", "1930"].get(now()).copied().filter(|y| !y.is_empty())?;
+    let p = crate::state::data_home().join(format!("glyde/era/photo-{year}.jpg"));
+    p.is_file().then_some(p)
+}
+
 // ---- the dash's measures
 
 /// A period dash is drawn at this part of the size it was first drawn at (84 high): all of it

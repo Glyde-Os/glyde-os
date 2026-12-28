@@ -15,6 +15,8 @@ pub struct Config {
     /// the look: "today", or a period theme (era.rs ERAS), and whether its own road is the wallpaper
     pub theme: String,
     pub theme_road: bool,
+    /// in a period: its own photo is the wallpaper (when theme_road is off)
+    pub theme_photo: bool,
     /// accent colour name, see cockpit::ACCENTS
     pub accent: String,
     /// "auto" (Super in a real session, Alt when nested), "alt" or "super"
@@ -64,7 +66,7 @@ pub struct Config {
 
 impl Default for Config {
     fn default() -> Self {
-        Self { wallpaper: Wall::Live("drive".into()), theme: "today".into(), theme_road: true, accent: "cyan".into(), mod_key: "auto".into(), keyboard: String::new(), lock_after: 10, lock: "auto".into(), screen_off: 15, ignition: true, dashboard: false, dash_top: false, dash_clear: false, axel_voice: "always".into(), dnd: false, music: true, weather: String::new(), screens: "mirror".into(), scale: "auto".into(), dress: true, updates: true, binds: crate::binds::defaults(), calendar: String::new(), resume: true, brain: String::new(), split: crate::cockpit::SPLIT }
+        Self { wallpaper: Wall::Live("drive".into()), theme: "today".into(), theme_road: true, theme_photo: false, accent: "cyan".into(), mod_key: "auto".into(), keyboard: String::new(), lock_after: 10, lock: "auto".into(), screen_off: 15, ignition: true, dashboard: false, dash_top: false, dash_clear: false, axel_voice: "always".into(), dnd: false, music: true, weather: String::new(), screens: "mirror".into(), scale: "auto".into(), dress: true, updates: true, binds: crate::binds::defaults(), calendar: String::new(), resume: true, brain: String::new(), split: crate::cockpit::SPLIT }
     }
 }
 
@@ -98,6 +100,7 @@ impl Config {
                 }
                 "theme" => c.theme = if crate::era::known(v) { v.into() } else { "today".into() },
                 "theme_road" => c.theme_road = v != "off",
+                "theme_photo" => c.theme_photo = v == "on",
                 "accent" => c.accent = v.into(),
                 "mod" => c.mod_key = v.into(),
                 "keyboard" => c.keyboard = v.into(),
@@ -136,6 +139,12 @@ impl Config {
         if crate::era::on() && self.theme_road {
             return Wall::Live("drive".into());
         }
+        if crate::era::on() && self.theme_photo {
+            if let Some(p) = crate::era::photo() {
+                return Wall::Image(p);
+            }
+            return Wall::Live("drive".into());
+        }
         self.wallpaper.clone()
     }
 
@@ -159,8 +168,8 @@ impl Config {
             on(self.dress), on(self.updates), self.screens, self.scale, if self.dash_top { "top" } else { "bottom" }, on(self.dash_clear), self.axel_voice, on(self.dnd), self.calendar, on(self.resume), self.brain, self.split
         );
         let text = text + &format!(
-            "# the look: today, 1900, 1910, 1920; and whether a period's own road is the wallpaper (on), or the one above (off)\ntheme = {}\ntheme_road = {}\n",
-            self.theme, on(self.theme_road)
+            "# the look: today, 1900, 1910, 1920; and whether a period's own road is the wallpaper (on), or the one above (off), or its photo (theme_photo on)\ntheme = {}\ntheme_road = {}\ntheme_photo = {}\n",
+            self.theme, on(self.theme_road), on(self.theme_photo)
         );
         let text = text + "# your own keys, with Super\n" + &binds;
         let p = path();
