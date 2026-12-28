@@ -94,8 +94,11 @@ fn tinted(p: &mut [u8; 4], t: &[[f32; 3]; 3]) {
     let c = [p[0] as f32 / 255.0, p[1] as f32 / 255.0, p[2] as f32 / 255.0];
     let l = luma(c);
     let (a, b, k) = if l < 0.5 { (t[0], t[1], l * 2.0) } else { (t[1], t[2], l * 2.0 - 1.0) };
+    // the photo's colour, but at the picture's own lightness: the bar keeps its darks and its shine
+    let to = [0, 1, 2].map(|i| a[i] + (b[i] - a[i]) * k);
+    let lift = l / luma(to).max(0.02);
     for i in 0..3 {
-        let to = a[i] + (b[i] - a[i]) * k;
+        let to = (to[i] * lift).min(1.0);
         p[i] = ((c[i] + (to - c[i]) * TINT_MIX).clamp(0.0, 1.0) * 255.0).round() as u8;
     }
 }
