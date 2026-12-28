@@ -16,18 +16,23 @@ cat > $U/glyde-greeter-look.service <<'E'
 [Unit]
 Description=Glyde: the login screen wears the driver's theme
 Before=greetd.service
+# (Glyde saves its settings several times in a row: never give up on it)
+StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot
+# a picture chosen writes the file more than once: copy only when it has settled
+ExecStartPre=/bin/sleep 2
 ExecStart=/usr/local/bin/glyde-greeter-look
 
 [Install]
 WantedBy=multi-user.target
 E
-{ echo "[Unit]"; echo "Description=Glyde: a driver's theme changed"; echo; echo "[Path]"
+{ echo "[Unit]"; echo "Description=Glyde: a driver's theme changed"; echo; echo "[Path]"; echo "TriggerLimitIntervalSec=0"
   for h in /home/*/; do echo "PathChanged=${h}.config/glyde/glyde.conf"; done
   echo; echo "[Install]"; echo "WantedBy=multi-user.target"; } > $U/glyde-greeter-look.path
 systemctl daemon-reload
+systemctl reset-failed glyde-greeter-look.service glyde-greeter-look.path 2>/dev/null || true
 systemctl enable glyde-greeter-look.service glyde-greeter-look.path
 systemctl start glyde-greeter-look.service glyde-greeter-look.path
 echo "login screen look: on"; grep -E '^(theme|theme_road|theme_photo|photo_)' /etc/glyde/greeter/glyde/glyde.conf
