@@ -65,6 +65,9 @@ impl Desk {
     }
 
     fn wear_theme(&mut self, name: &str) {
+        // a wallpaper still on its way belonged to the theme before
+        self.wall_change = None;
+        self.wallpaper.cancel_ahead();
         crate::era::set(name);
         self.text.wear();
         self.relayout(self.layout.size);

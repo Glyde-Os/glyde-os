@@ -189,6 +189,13 @@ pub fn wall_name(w: &Wall) -> String {
     }
 }
 
+impl Wallpaper {
+    /// Forget the picture read for a change that won't come.
+    pub fn cancel_ahead(&mut self) {
+        self.ahead = None;
+    }
+}
+
 impl Desk {
     /// Super+W (back: with Shift): the desktop comes into view and the next wallpaper comes on.
     pub fn next_wallpaper(&mut self, step: i32) {
@@ -208,6 +215,11 @@ impl Desk {
         let i = (at + step).rem_euclid(n) as usize;
         let to = walls[i].clone();
         self.say(&format!("Wallpaper: {}  ({} of {})", wall_name(&to), i + 1, n));
+        self.fade_to_wall(to);
+    }
+
+    /// The desktop comes into view and this wallpaper fades in (Super+W, `glyde msg wallpaper`).
+    pub fn fade_to_wall(&mut self, to: Wall) {
         if !self.gears.is_empty() && !self.home {
             self.toggle_home();
         }

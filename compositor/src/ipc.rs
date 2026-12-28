@@ -117,11 +117,8 @@ impl Desk {
                 } else {
                     return "error: no such picture or live wallpaper".into();
                 };
-                self.config.wallpaper = w;
-                self.config.theme_road = false;
-                self.config.save();
-                self.load_wallpaper();
-                self.needs_redraw = true;
+                self.say(&format!("Wallpaper: {}", crate::wallpaper::wall_name(&w)));
+                self.fade_to_wall(w);
             }
             "lock" => self.lock_screen(),
             "claude" => self.open_claude(),
