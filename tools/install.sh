@@ -31,6 +31,7 @@ gone() { # take away everything installed under a name
         rmdir "$PREFIX/usr/local/lib/$1/apps/$1-$app" 2>/dev/null || true
         rm -f "$PREFIX/usr/local/share/icons/hicolor/scalable/apps/os.$1.${app^}.svg"
     done
+    [ "$1" = glyde ] && rm -rf "$PREFIX/usr/share/glyde/era" "$PREFIX/usr/lib/tmpfiles.d/glyde.conf"
     rmdir "$PREFIX/usr/local/lib/$1/apps" 2>/dev/null || true
     rmdir "$PREFIX/usr/local/lib/$1" 2>/dev/null || true
     rmdir "$PREFIX/usr/local/share/$1" 2>/dev/null || true
@@ -62,6 +63,18 @@ done
 rm -f "$PREFIX/usr/local/bin/glyde-browser" "$PREFIX/usr/local/share/applications/glyde-browser.desktop" \
       "$PREFIX/usr/local/share/icons/hicolor/scalable/apps/os.glyde.Browser.svg" \
       "$PREFIX/usr/share/polkit-1/actions/os.glyde.browser.policy"
+# the period themes' photos (look/eras/photos/YEAR), and the folder where each driver's Glyde
+# leaves its theme for the login screen: open to all like /tmp, each writes only their own
+rm -rf "$PREFIX/usr/share/glyde/era"
+for d in "$SRC"/look/eras/photos/*/; do
+    y=$(basename "$d"); install -d "$PREFIX/usr/share/glyde/era/$y"
+    install -m644 "$d"*.jpg "$PREFIX/usr/share/glyde/era/$y/"
+done
+install -Dm644 /dev/stdin "$PREFIX/usr/lib/tmpfiles.d/glyde.conf" <<'TMP'
+# Glyde: each driver's theme, for the login screen (src/greeter.rs)
+d /var/lib/glyde/look 1777 root root -
+TMP
+[ -n "$PREFIX" ] || install -d -m1777 /var/lib/glyde/look
 # the password window (polkit agent) in Glyde's look; the session starts it
 install -Dm755 "$SRC/apps/glyde-polkit/glyde-polkit" "$PREFIX/usr/local/bin/glyde-polkit"
 # the Open and Save windows (the portal's FileChooser), started by D-Bus when an app asks

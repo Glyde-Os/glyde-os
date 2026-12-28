@@ -220,7 +220,10 @@ impl Desk {
         crate::lock::init(&event_loop.handle());
         let lock = crate::lock::Lock::new(smithay::wayland::session_lock::SessionLockManagerState::new::<Self, _>(&dh, trusted));
 
-        let config = crate::config::Config::load();
+        let mut config = crate::config::Config::load();
+        if crate::greeter::asked() {
+            crate::greeter::wear_last_look(&mut config);
+        }
         crate::era::set(&config.theme);
         let mut seat: Seat<Self> = seat_state.new_wl_seat(&dh, "seat0");
         let layout = keyboard_layout(&config);

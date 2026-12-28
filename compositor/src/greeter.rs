@@ -324,3 +324,68 @@ mod tests {
         assert_eq!(users_from(p), vec![("anna".into(), "Anna K".into()), ("mari".into(), "Mari".into())]);
     }
 }
+
+// ---- the look of whoever drove last
+//
+// Each driver's Glyde leaves its theme in /var/lib/glyde/look/<uid> (the folder is open to all,
+// like /tmp: each can write only their own), and the login screen wears the newest one. Only a
+// theme's name, on/off, and one of the photos that come with Glyde: nothing else is read from it.
+
+fn looks_dir() -> PathBuf {
+    std::env::var_os("GLYDE_LOOKS").map(PathBuf::from).unwrap_or_else(|| "/var/lib/glyde/look".into())
+}
+
+/// A photo the login screen may show: one that comes with Glyde, found by name.
+fn shipped(p: &std::path::Path, year: &str) -> Option<PathBuf> {
+    let q = crate::era::shipped_photos().join(year).join(p.file_name()?);
+    q.is_file().then_some(q)
+}
+
+/// The session's part: the theme worn, for the login screen.
+pub fn share_look(c: &crate::config::Config) {
+    let dir = looks_dir();
+    if !dir.is_dir() {
+        return;
+    }
+    let photo = c.photo.get(&c.theme).and_then(|p| shipped(p, &c.theme));
+    let mut text = format!("theme = {}\ntheme_road = {}\ntheme_photo = {}\n", c.theme, if c.theme_road { "on" } else { "off" }, if c.theme_photo { "on" } else { "off" });
+    if let Some(p) = photo {
+        text += &format!("photo = {}\n", p.display());
+    }
+    let uid = unsafe { libc::getuid() };
+    let file = dir.join(uid.to_string());
+    if std::fs::read_to_string(&file).is_ok_and(|t| t == text) {
+        return;
+    }
+    // written beside it under a name of its own, then put in place in one step
+    let tmp = dir.join(format!(".{uid}.{}", std::process::id()));
+    let ok = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp).and_then(|mut f| std::io::Write::write_all(&mut f, text.as_bytes()));
+    if ok.is_err() || std::fs::rename(&tmp, &file).is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+}
+
+/// The login screen's part: the newest look left there, if it is sound, over its own settings.
+pub fn wear_last_look(c: &mut crate::config::Config) {
+    use std::os::unix::fs::MetadataExt;
+    let Ok(entries) = std::fs::read_dir(looks_dir()) else { return };
+    let newest = entries
+        .flatten()
+        .filter_map(|e| {
+            let m = std::fs::symlink_metadata(e.path()).ok()?;
+            // a plain small file, owned by the one its name says
+            let uid: u32 = e.file_name().to_str()?.parse().ok()?;
+            (m.is_file() && m.len() < 4096 && m.uid() == uid && uid >= 1000).then(|| (m.mtime(), e.path()))
+        })
+        .max();
+    let Some((_, path)) = newest else { return };
+    let Ok(text) = std::fs::read_to_string(path) else { return };
+    let get = |k: &str| text.lines().find_map(|l| l.strip_prefix(k)?.strip_prefix(" = ")).map(str::trim);
+    let Some(theme) = get("theme").filter(|t| crate::era::known(t)) else { return };
+    c.theme = theme.to_string();
+    c.theme_road = get("theme_road") != Some("off");
+    c.theme_photo = get("theme_photo") == Some("on");
+    if let Some(p) = get("photo").map(PathBuf::from).and_then(|p| shipped(&p, theme)) {
+        c.photo.insert(theme.to_string(), p);
+    }
+}

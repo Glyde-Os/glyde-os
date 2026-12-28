@@ -263,16 +263,26 @@ pub fn year() -> Option<&'static str> {
 }
 
 /// The period's own photos, its wallpapers (~/.local/share/glyde/era/YEAR/), by name.
+/// The period photos that come with Glyde (the package puts them here).
+pub fn shipped_photos() -> std::path::PathBuf {
+    std::env::var_os("GLYDE_ERA_PHOTOS").map(std::path::PathBuf::from).unwrap_or_else(|| "/usr/share/glyde/era".into())
+}
+
+/// The photos of the period worn: Glyde's own and your own (~/.local/share/glyde/era/YEAR), by name;
+/// one of yours with the same name as one of Glyde's takes its place.
 pub fn photos() -> Vec<std::path::PathBuf> {
     let Some(year) = year() else { return Vec::new() };
-    let Ok(entries) = std::fs::read_dir(crate::state::data_home().join("glyde/era").join(year)) else { return Vec::new() };
-    let mut all: Vec<_> = entries
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.extension().and_then(|x| x.to_str()).is_some_and(|x| ["jpg", "jpeg", "png"].contains(&x.to_ascii_lowercase().as_str())))
-        .collect();
-    all.sort();
-    all
+    let mut by_name = std::collections::BTreeMap::new();
+    for dir in [shipped_photos().join(year), crate::state::data_home().join("glyde/era").join(year)] {
+        let Ok(entries) = std::fs::read_dir(dir) else { continue };
+        for p in entries.flatten().map(|e| e.path()) {
+            let picture = p.extension().and_then(|x| x.to_str()).is_some_and(|x| ["jpg", "jpeg", "png"].contains(&x.to_ascii_lowercase().as_str()));
+            if let (true, Some(name)) = (picture, p.file_name()) {
+                by_name.insert(name.to_os_string(), p.clone());
+            }
+        }
+    }
+    by_name.into_values().collect()
 }
 
 // ---- the dash's measures

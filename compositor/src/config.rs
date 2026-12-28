@@ -188,5 +188,9 @@ impl Config {
         if let Err(e) = std::fs::write(&p, text) {
             tracing::warn!("settings not saved: {e}");
         }
+        // the login screen wears the look of whoever drove last
+        if !crate::greeter::asked() {
+            crate::greeter::share_look(self);
+        }
     }
 }
