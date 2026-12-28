@@ -4,3 +4,4 @@ pkg/
 *.tar.xz.asc
 *.xpi
 *.pkg.tar.zst
+configure.log
