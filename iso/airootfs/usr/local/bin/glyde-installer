@@ -780,7 +780,7 @@ class Window(Adw.ApplicationWindow):
         else:
             row("nvidia", "NVIDIA graphics driver", "This PC has an NVIDIA card: NVIDIA's own driver (GeForce GTX 16xx, RTX and newer).",
                 card == "new", card == "new")
-        box.append(Gtk.Label(label="Always there: Firefox, the Glyde Store with Flathub, and AXEL "
+        box.append(Gtk.Label(label="Always there: Glyde Browser, Firefox, the Glyde Store with Flathub, and AXEL "
                              "(after the first start, choose who he thinks with: Claude, Gemini, ChatGPT or a local AI).",
                              xalign=0, wrap=True, css_classes=["faint"], margin_top=18))
         return self.scroll(box)
