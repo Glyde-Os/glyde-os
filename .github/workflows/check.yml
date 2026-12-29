@@ -18,8 +18,8 @@ jobs:
     steps:
       - name: What the build needs
         run: pacman -Syu --noconfirm --needed git rust gcc pkgconf mesa libinput libxkbcommon seatd systemd-libs libdrm wayland python
-      - uses: actions/checkout@v4
-      - uses: actions/cache@v4
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry
