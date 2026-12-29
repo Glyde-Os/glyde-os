@@ -21,7 +21,7 @@ window juggling. The app you use fills the windshield; one dash along the bottom
 Website: **https://glyde-os.github.io** · Video: **[what Glyde can do, 6 minutes on YouTube](https://www.youtube.com/watch?v=U_NiXVZbmic)**
 
 > **Status: early (0.1).** Used daily, installed fresh on real laptops and tested in virtual machines. Expect rough edges, and please
-> report what you find in [Issues](../../issues).
+> report what you find in [Issues](../../issues). Questions, ideas and screenshots are welcome in [Discussions](../../discussions).
 
 **Newest update: 0.1.23** (28 December 2026): Glyde Browser is now Glyde's own build of Firefox: faster, works on every site, uBlock Origin built in, Glyde's look, trip log, mirrors and AXEL. Already have Glyde? Get it from **Settings > Update**. Since then, a Glyde Browser update: the passenger seat (two pages side by side) is in its menu and has a button in the top bar. [Every change](CHANGELOG.md).
 
