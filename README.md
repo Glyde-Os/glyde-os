@@ -1,5 +1,7 @@
 <p align="center"><img src="look/logo/glyde-banner-wide.jpg" alt="Glyde OS: the night drive desktop. Arch-based Linux, cockpit desktop"></p>
 
+[![check](https://github.com/Glyde-Os/glyde-os/actions/workflows/check.yml/badge.svg)](https://github.com/Glyde-Os/glyde-os/actions/workflows/check.yml)
+
 # Glyde OS
 
 A light Linux desktop built like the cockpit of a car driving at night.

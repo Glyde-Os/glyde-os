@@ -1,0 +1,46 @@
+# Glyde's check: on every push and pull request, build Glyde from scratch on a clean Arch Linux and
+# run its tests, and make sure every shell and Python script can be read. (Nothing is signed or
+# published here: that stays on the maintainer's PC.)
+name: check
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - name: What the build needs
+        run: pacman -Syu --noconfirm --needed git rust gcc pkgconf mesa libinput libxkbcommon seatd systemd-libs libdrm wayland python
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            compositor/target
+          key: cargo-${{ hashFiles('compositor/Cargo.lock') }}
+          restore-keys: cargo-
+      - name: Build
+        working-directory: compositor
+        run: cargo build --locked
+      - name: Tests
+        working-directory: compositor
+        run: cargo test --locked
+      - name: Scripts can be read
+        run: |
+          set -e
+          bad=0
+          while IFS= read -r f; do
+            case "$(head -1 "$f")" in
+              *python*) python3 -m py_compile "$f" || { echo "::error file=$f::Python can't read this"; bad=1; } ;;
+              *bash*|*/sh*) bash -n "$f" || { echo "::error file=$f::bash can't read this"; bad=1; } ;;
+            esac
+          done < <(git ls-files tools session apps iso/airootfs/usr/local/bin iso/build.sh packaging | while read -r f; do [ -f "$f" ] && head -c2 "$f" | grep -q '#!' && echo "$f"; done)
+          exit $bad
