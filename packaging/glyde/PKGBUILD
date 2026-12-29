@@ -3,7 +3,7 @@
 #   cd packaging/glyde && makepkg -s
 # The ISO (iso/build.sh) builds it into its own package repository.
 pkgname=glyde
-pkgver=0.1.0
+pkgver=0.1.23.r187.f5fff28
 pkgrel=1
 pkgdesc="Glyde OS: a desktop built like the cockpit of a car driving at night, with AXEL"
 arch=(x86_64)
@@ -25,7 +25,7 @@ depends=(
     # its apps
     python python-gobject gtk4 libadwaita gtksourceview5 gstreamer gst-plugins-base gst-plugins-good
     # Glyde Browser (Glyde's build of Firefox, its own package), every common video format, video decoded on the GPU
-    glyde-browser gst-libav gst-plugin-va
+    glyde-browser glyde-era-photos gst-libav gst-plugin-va
     papirus-icon-theme adwaita-icon-theme
     # the store and the updates
     flatpak archlinux-appstream-data pacman-contrib fakeroot
@@ -64,7 +64,7 @@ build() {
 
 package() {
     local src; src="$(_src)"
-    DESTDIR="$pkgdir" GLYDE_BIN="$srcdir/target/release/glyde" "$src/tools/install.sh" >/dev/null
+    DESTDIR="$pkgdir" GLYDE_NO_PHOTOS=1 GLYDE_BIN="$srcdir/target/release/glyde" "$src/tools/install.sh" >/dev/null
     # what sets up the boot menu, the splash and the login screen on an installed PC
     install -d "$pkgdir/usr/local/share/glyde/setup/tools" "$pkgdir/usr/local/share/glyde/setup/look"
     install -m755 "$src/tools/install-boot.sh" "$pkgdir/usr/local/share/glyde/setup/tools/"

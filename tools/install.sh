@@ -65,11 +65,14 @@ rm -f "$PREFIX/usr/local/bin/glyde-browser" "$PREFIX/usr/local/share/application
       "$PREFIX/usr/share/polkit-1/actions/os.glyde.browser.policy"
 # the period themes' photos (look/eras/photos/YEAR), and the folder where each driver's Glyde
 # leaves its theme for the login screen: open to all like /tmp, each writes only their own
-rm -rf "$PREFIX/usr/share/glyde/era"
-for d in "$SRC"/look/eras/photos/*/; do
-    y=$(basename "$d"); install -d "$PREFIX/usr/share/glyde/era/$y"
-    install -m644 "$d"*.jpg "$PREFIX/usr/share/glyde/era/$y/"
-done
+# (the glyde package leaves the photos to their own package, glyde-era-photos: GLYDE_NO_PHOTOS)
+if [ -z "${GLYDE_NO_PHOTOS:-}" ]; then
+    rm -rf "$PREFIX/usr/share/glyde/era"
+    for d in "$SRC"/look/eras/photos/*/; do
+        y=$(basename "$d"); install -d "$PREFIX/usr/share/glyde/era/$y"
+        install -m644 "$d"*.jpg "$PREFIX/usr/share/glyde/era/$y/"
+    done
+fi
 install -Dm644 /dev/stdin "$PREFIX/usr/lib/tmpfiles.d/glyde.conf" <<'TMP'
 # Glyde: each driver's theme, for the login screen (src/greeter.rs)
 d /var/lib/glyde/look 1777 root root -

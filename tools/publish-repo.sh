@@ -34,6 +34,15 @@ echo "== glyde"
 (cd "$SRC/packaging/glyde" && PKGDEST="$W/out" makepkg -d -f --noconfirm)
 rm -rf "$SRC/packaging/glyde/src" "$SRC/packaging/glyde/pkg"
 
+echo "== the period photos (only when they are new: they are big and seldom change)"
+PH="$(cd "$SRC/packaging/glyde-era-photos" && source ./PKGBUILD && echo "$pkgname-$pkgver-$pkgrel-any.pkg.tar.zst")"
+if [ -f "$REPO/$PH" ]; then
+    echo "   $PH is there already"
+else
+    (cd "$SRC/packaging/glyde-era-photos" && PKGDEST="$W/out" makepkg -d -f --noconfirm >/dev/null)
+    rm -rf "$SRC/packaging/glyde-era-photos/src" "$SRC/packaging/glyde-era-photos/pkg"
+fi
+
 echo "== signing and adding (the key's password is asked in a window)"
 for p in "$W/out"/*.pkg.tar.zst; do
     case "$p" in *-debug-*) continue ;; esac   # (symbols for debugging: not for users)

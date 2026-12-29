@@ -29,6 +29,20 @@ as_builder git clone -q https://aur.archlinux.org/ttf-orbitron.git "$WORK/aur/tt
 (cd "$WORK/aur/ttf-orbitron" && as_builder makepkg -d -f --noconfirm >/dev/null)
 (cd "$SRC/packaging/glyde" && as_builder makepkg -d -f --noconfirm)
 rm -rf "$SRC/packaging/glyde/src" "$SRC/packaging/glyde/pkg"
+# the period photos (a package of their own)
+(cd "$SRC/packaging/glyde-era-photos" && as_builder makepkg -d -f --noconfirm >/dev/null)
+rm -rf "$SRC/packaging/glyde-era-photos/src" "$SRC/packaging/glyde-era-photos/pkg"
+# Glyde Browser takes 1.5 h to build: the one published in Glyde's repository (the website's
+# folder, or else downloaded from it)
+SITE_REPO="${GLYDE_SITE_REPO:-$(getent passwd "$BUILDER" | cut -d: -f6)/Work/glyde-site/repo/x86_64}"
+B=$(ls -t "$SITE_REPO"/glyde-browser-[0-9]*.pkg.tar.zst 2>/dev/null | head -1)
+if [ -n "$B" ]; then
+    cp "$B" "$WORK/repo/"
+else
+    B=$(curl -fsSL https://glyde-os.github.io/repo/x86_64/glyde.db | bsdtar -xOf - '*/desc' | awk '/^%FILENAME%/{getline; print}' | grep '^glyde-browser-' | head -1)
+    [ -n "$B" ] || { echo "Glyde Browser isn't in Glyde's repository" >&2; exit 1; }
+    as_builder curl -fsSL -o "$WORK/repo/$B" "https://glyde-os.github.io/repo/x86_64/$B"
+fi
 repo-add -q "$WORK/repo/glyde.db.tar.gz" "$WORK/repo"/*.pkg.tar.zst
 
 echo "== the profile"

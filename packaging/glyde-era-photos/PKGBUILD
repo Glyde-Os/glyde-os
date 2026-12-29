@@ -1,0 +1,23 @@
+# Glyde OS: the period themes' photos (1900, 1910, 1920), in a package of their own: they are big and
+# seldom change, so a Glyde update doesn't bring them again. Built from this repository (look/eras/photos):
+#   cd packaging/glyde-era-photos && makepkg
+# A new photo means a new pkgver (the date).
+pkgname=glyde-era-photos
+pkgver=2026.12.29
+pkgrel=1
+pkgdesc="Glyde OS: the photos of the period themes"
+arch=(any)
+url="https://glyde-os.github.io"
+license=(GPL-3.0-or-later)
+# (JPEG photos: packing them harder gains nothing)
+options=(!strip !debug)
+
+package() {
+    local src; src="$(cd "$startdir/../.." && pwd)/look/eras/photos"
+    local d y
+    for d in "$src"/*/; do
+        y=$(basename "$d")
+        install -d "$pkgdir/usr/share/glyde/era/$y"
+        install -m644 "$d"*.jpg "$pkgdir/usr/share/glyde/era/$y/"
+    done
+}
