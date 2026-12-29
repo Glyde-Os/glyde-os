@@ -6,6 +6,7 @@ Found a problem? Tell us in [Issues](../../issues).
 ## Glyde Browser update (29 December 2026)
 - **The bookmarks row shows whole names.** The tops of letters, and marks like the one in Õ, were cut off; the row is a little taller now, with a bit of room around each bookmark. Ctrl+Shift+B shows or hides the row.
 - **Tidier bookmark lists.** The Bookmarks page in the ≡ menu is wider, so names fit; rows have room and icons sit apart from the names; "Recent bookmarks" is a quiet heading. The » list at the end of the bookmarks row and its folders are spaced the same way.
+- **Importing a bookmarks file works as you'd expect.** Library > Import and Backup > Import Bookmarks from HTML now puts the file's toolbar bookmarks on the bookmarks bar (and its Other Bookmarks in Other Bookmarks) instead of a folder in the menu, skips bookmarks you already have, so importing again adds no second copy, shows the bookmarks bar, and says how many came in and where.
 - **A tidier History menu** in the same style, with its recently closed tabs and windows. The "sync with a Mozilla account" box under it is gone: Glyde has no account.
 - Get it from **Settings → Update**, then close Glyde Browser and open it again.
 
