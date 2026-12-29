@@ -6,6 +6,8 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+  schedule:
+    - cron: "17 6 * * 1"   # every Monday too: new security holes are found in old code
 permissions:
   contents: read
 concurrency:
@@ -44,3 +46,15 @@ jobs:
             esac
           done < <(git ls-files tools session apps iso/airootfs/usr/local/bin iso/build.sh packaging | while read -r f; do [ -f "$f" ] && head -c2 "$f" | grep -q '#!' && echo "$f"; done)
           exit $bad
+
+  security:
+    # every library Glyde's compositor uses, checked against the RustSec list of known security holes
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - name: The checker
+        run: pacman -Syu --noconfirm --needed git cargo-audit
+      - uses: actions/checkout@v7
+      - name: Known security holes
+        working-directory: compositor
+        run: cargo audit --deny warnings
