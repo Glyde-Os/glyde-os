@@ -44,7 +44,7 @@ ZONE_OF_KEYS = {
 
 TIPS = [
     ("The drive line", "Super + Space, then type: an app, a file, a sum, a setting. Or a question for AXEL."),
-    ("AXEL", "Your co-pilot. Ask him anything in the drive line, or tell him what to do: “put Firefox and Notes side by side”."),
+    ("AXEL", "Your co-pilot. Ask him anything in the drive line, or tell him what to do: “put the browser and Notes side by side”."),
     ("Get apps", "Type “get” and what you need in the drive line, or open the Glyde Store. Flathub's apps need no password."),
     ("Seats", "Two apps side by side: the driver's seat and the passenger's. Super + P, or drag a tab."),
     ("Trips", "Save the apps you have open as a trip, and set off on it again later with everything in its seat."),
@@ -780,7 +780,7 @@ class Window(Adw.ApplicationWindow):
         else:
             row("nvidia", "NVIDIA graphics driver", "This PC has an NVIDIA card: NVIDIA's own driver (GeForce GTX 16xx, RTX and newer).",
                 card == "new", card == "new")
-        box.append(Gtk.Label(label="Always there: Glyde Browser, Firefox, the Glyde Store with Flathub, and AXEL "
+        box.append(Gtk.Label(label="Always there: Glyde Browser, the Glyde Store with Flathub, and AXEL "
                              "(after the first start, choose who he thinks with: Claude, Gemini, ChatGPT or a local AI).",
                              xalign=0, wrap=True, css_classes=["faint"], margin_top=18))
         return self.scroll(box)

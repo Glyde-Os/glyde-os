@@ -238,7 +238,7 @@ grep -q GenuineIntel /proc/cpuinfo && UCODE=intel-ucode
 grep -q AuthenticAMD /proc/cpuinfo && UCODE=amd-ucode
 PKGS=(base linux linux-firmware sof-firmware $UCODE btrfs-progs dosfstools ntfs-3g grub efibootmgr os-prober
       sudo nano networkmanager bluez bluez-utils man-db zram-generator cryptsetup
-      glyde firefox
+      glyde                # (it brings Glyde Browser: plain Firefox is in the Glyde Store)
       fakeroot             # (checkupdates needs it: the Update page)
       ufw                  # a firewall: nothing comes in unasked, everything goes out
       power-profiles-daemon
