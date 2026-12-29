@@ -297,7 +297,9 @@ html|a { color: var(--g-accent) !important; }
 @-moz-document url-prefix("about:preferences"), url-prefix("about:settings") {
 #fxaAccountDisabled, setting-group[groupid="accountDisabled"], setting-group[groupid="account"],
 setting-group[groupid="sync"], setting-group[groupid="backup"], setting-group[groupid="referrals"],
-#category-more-from-mozilla, #category-experimental { display: none !important; }
+#category-more-from-mozilla, #category-experimental,
+#category-sync { display: none !important; }  /* "Account and sync": Glyde has no Mozilla account */
+#warningSafeBrowsing moz-button#reset { display: none !important; }  /* turning it on is a key decision, not a reset */
 }
 
 /* The new-tab / home page: Glyde's start screen */
