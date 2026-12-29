@@ -3,6 +3,10 @@
 Installed Glyde gets these through **Settings → Update**; log out and back in afterwards.
 Found a problem? Tell us in [Issues](../../issues).
 
+## Glyde Browser update (29 December 2026)
+- **The bookmarks row shows whole names.** The tops of letters, and marks like the one in Õ, were cut off; the row is a little taller now, with a bit of room around each bookmark. Ctrl+Shift+B shows or hides the row.
+- Get it from **Settings → Update**, then close Glyde Browser and open it again.
+
 ## Glyde Browser update (28 December 2026)
 - **The passenger seat is easy to find:** it's in the browser's ≡ menu, with Mirrors, Trip log and AXEL, right under New Private Window. It also has its own button in the top bar, between Mirrors and AXEL. Press it again to go back to one page.
 - The Mirrors and AXEL buttons in the top bar sometimes did nothing when clicked: fixed.
