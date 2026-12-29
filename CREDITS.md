@@ -16,7 +16,7 @@ Glyde OS is based on Arch Linux, not part of it or endorsed by it.
 - Orbitron (SIL Open Font License), for numbers and labels; the system's sans-serif for everything else
 - hyprlock or swaylock, the screen lock
 - NetworkManager, BlueZ, PipeWire (`wpctl`), pacman and checkupdates, through their own interfaces
-- WebKitGTK (LGPL), GStreamer: the engine under Glyde Browser
+- Glyde Browser: Glyde's own build of Mozilla Firefox (MPL 2.0), with uBlock Origin (GPLv3) built in; GStreamer for video in Glyde's own apps
 - AXEL's mind, chosen by the user, none of them included: Claude Code (Anthropic), Gemini CLI (Google), Codex
   (OpenAI) with the user's own account, or a local model through Ollama
 - Flatpak and Flathub, for the Glyde Store

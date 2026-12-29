@@ -9,7 +9,7 @@ A light Linux desktop built like the cockpit of a car driving at night.
 Glyde has its own compositor, **Glyde Desktop** (Rust, [Smithay](https://github.com/Smithay/smithay)): no top bar, no
 window juggling. The app you use fills the windshield; one dash along the bottom holds everything else.
 
-- **Gears by name** — `1 Firefox  2 Files  +`: click one to shift. Hover for a live mirror, hold Super for every gear.
+- **Gears by name** — `1 Browser  2 Files  +`: click one to shift. Hover for a live mirror, hold Super for every gear.
 - **The drive line** (Super+Space) — one field for apps, files, quick math, settings, Wi-Fi and Bluetooth.
 - **The Living Road** — a live wallpaper: a night drive with a neon city, lamps, palms and weather, that follows your
   music and your messages. Moves only when it's seen; everything has an off switch.
