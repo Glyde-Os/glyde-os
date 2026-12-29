@@ -137,15 +137,32 @@ vec3 skyAt(vec2 p, float px, float vpx, float day, vec2 moon, float full) {
         float r = mix(0.034, 0.024, u_night);
         vec3 sc = mix(vec3(6.0, 4.6, 3.0), vec3(1.6, 1.65, 1.75), u_night);
         float disc = smoothstep(r + px, r - px, d);
-        // maria: darker seas on the face
-        if (disc > 0.0) {
+        // by day the sun of the style: big, yellow above and hot pink below, its lower half cut in
+        // stripes that thicken towards the horizon; by night the moon, with darker seas on its face
+        float retro = smoothstep(0.55, 0.15, u_night);
+        float rs = mix(r, 0.085, retro);
+        float sdisc = smoothstep(rs + px, rs - px, d);
+        float clear = 1.0 - 0.8 * clamp(u_rain + u_fog, 0.0, 1.0);
+        if (retro > 0.0 && sdisc > 0.0) {
+            vec2 f = (p - moon) / rs;                 // -1 at the top (p.y grows downwards), 1 at the bottom
+            vec3 top = vec3(1.35, 1.05, 0.30), bottom = vec3(1.25, 0.18, 0.55);
+            vec3 face = mix(top, bottom, smoothstep(-0.9, 0.9, f.y));
+            // stripes: from the middle down, each gap a little wider than the one above
+            float y = f.y;
+            float band = fract(y * 6.0 + 0.1);
+            float gap = mix(0.12, 0.62, smoothstep(0.0, 1.0, y));
+            float cut = y > 0.0 ? smoothstep(gap - 0.04, gap, band) : 1.0;
+            col = mix(col, face, sdisc * cut * retro);
+        }
+        if (disc > 0.0 && retro < 1.0) {
             vec2 f = (p - moon) / r;
             float seas = 1.0 - 0.22 * u_night * smoothstep(0.42, 0.7, fbm3(f * 2.2 + 5.0));
             float limb = 1.0 - 0.25 * dot(f, f);
-            col = mix(col, sc * seas * limb, disc);
+            col = mix(col, sc * seas * limb, disc * (1.0 - retro));
         }
-        col += sc * (exp(-d * 18.0) * 0.10 + exp(-d * 4.0) * 0.05) * (1.0 - disc);
-        col += vec3(1.0, 0.85, 0.6) * (exp(-d * 30.0) * 0.9 + exp(-d * 6.0) * 0.25) * day * (1.0 - 0.8 * clamp(u_rain + u_fog, 0.0, 1.0));
+        col += sc * (exp(-d * 18.0) * 0.10 + exp(-d * 4.0) * 0.05) * (1.0 - disc) * (1.0 - retro);
+        // its glow: warm and pink around the big sun, no white glare
+        col += mix(vec3(1.0, 0.85, 0.6), vec3(1.0, 0.35, 0.55), retro) * (exp(-max(d - rs, 0.0) * 14.0) * 0.35 + exp(-d * 5.0) * 0.18) * (1.0 - sdisc * retro) * day * clear;
     }
     // clouds: lit from the moon's side, thicker towards the horizon
     vec2 cp = vec2((p.x + u_head * 0.03) / (up + 0.12), 1.0 / (up + 0.12));
