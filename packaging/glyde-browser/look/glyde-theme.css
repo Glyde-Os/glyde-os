@@ -187,30 +187,32 @@ menuseparator, toolbarseparator { border-color: var(--g-line) !important; }
 .panel-header > h1, .panel-header > .panel-header-label { font-family: var(--g-display) !important; letter-spacing: 1px; font-weight: 500 !important; }
 #appMenu-fxa-status2, #appMenu-fxa-separator, #PanelUI-fxa, #appMenu-passwords-button + toolbarseparator:empty { }
 
-/* Bookmarks lists: the ≡ menu's Bookmarks page, and the folders of the bookmarks row.
+/* Bookmarks and history lists: the ≡ menu's Bookmarks and History pages (and its recently
+   closed tabs and windows), and the folders of the bookmarks row.
    Wider so names fit, rows with room to breathe, icons apart from the words, a quiet heading */
-#PanelUI-bookmarks { min-width: 25em !important; max-width: 30em !important; }
-#PanelUI-bookmarks .subviewbutton {
+:is(#PanelUI-bookmarks, #PanelUI-history, #appMenu-library-recentlyClosedTabs, #appMenu-library-recentlyClosedWindows) { min-width: 25em !important; max-width: 30em !important; }
+:is(#PanelUI-bookmarks, #PanelUI-history, #appMenu-library-recentlyClosedTabs, #appMenu-library-recentlyClosedWindows) .subviewbutton {
   min-height: 32px !important; padding-block: 5px !important; padding-inline: 10px !important;
   margin-inline: 6px !important;
 }
-#PanelUI-bookmarks .subviewbutton > .toolbarbutton-text { line-height: 1.4 !important; padding-inline-start: 0 !important; }
-#panelMenu_bookmarksMenu .subviewbutton > .toolbarbutton-icon,
+:is(#PanelUI-bookmarks, #PanelUI-history, #appMenu-library-recentlyClosedTabs, #appMenu-library-recentlyClosedWindows) .subviewbutton > .toolbarbutton-text { line-height: 1.4 !important; padding-inline-start: 0 !important; }
+:is(#panelMenu_bookmarksMenu, #appMenu_historyMenu, #appMenu-library-recentlyClosedTabs, #appMenu-library-recentlyClosedWindows) .subviewbutton > .toolbarbutton-icon,
 menupopup .bookmark-item > .menu-icon, menupopup .bookmark-item > .menu-iconic-left {
   width: 16px !important; height: 16px !important; margin-inline-end: 11px !important; border-radius: 3px;
 }
-#panelMenu_bookmarksMenu .subviewbutton > .toolbarbutton-icon { margin-inline-start: 0 !important; }
-#PanelUI-bookmarks .subview-subheader {
+:is(#panelMenu_bookmarksMenu, #appMenu_historyMenu, #appMenu-library-recentlyClosedTabs, #appMenu-library-recentlyClosedWindows) .subviewbutton > .toolbarbutton-icon { margin-inline-start: 0 !important; }
+:is(#PanelUI-bookmarks, #PanelUI-history, #appMenu-library-recentlyClosedTabs, #appMenu-library-recentlyClosedWindows) .subview-subheader {
   color: var(--g-accent) !important; opacity: .85; font-size: .78em !important; font-weight: 600 !important;
   text-transform: uppercase; letter-spacing: .12em; padding: 12px 16px 6px !important; margin: 0 !important;
 }
-#PanelUI-bookmarks toolbarseparator { margin: 6px 12px !important; }
-#PanelUI-bookmarks .subviewbutton:focus-visible { outline: 1px solid color-mix(in srgb, var(--g-accent) 70%, transparent) !important; outline-offset: -1px !important; }
+:is(#PanelUI-bookmarks, #PanelUI-history, #appMenu-library-recentlyClosedTabs, #appMenu-library-recentlyClosedWindows) toolbarseparator { margin: 6px 12px !important; }
+:is(#PanelUI-bookmarks, #PanelUI-history, #appMenu-library-recentlyClosedTabs, #appMenu-library-recentlyClosedWindows) .subviewbutton:focus-visible { outline: 1px solid color-mix(in srgb, var(--g-accent) 70%, transparent) !important; outline-offset: -1px !important; }
 menupopup .bookmark-item, menupopup[placespopup] > menuitem, menupopup[placespopup] > menu {
   min-height: 30px !important; padding-block: 4px !important; padding-inline: 10px 14px !important;
 }
 menupopup .bookmark-item > .menu-text, menupopup .bookmark-item > label { line-height: 1.4 !important; }
 menupopup[placespopup] { max-width: 30em !important; }
+#PanelUI-history-sync-promo { display: none !important; }  /* "sync with a Mozilla account": Glyde has no account */
 
 /* Buttons in panels and dialogs */
 button.primary, .button-primary, button[default="true"], .panel-footer button.primary, moz-button[type="primary"] {
