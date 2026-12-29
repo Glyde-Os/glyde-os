@@ -70,6 +70,8 @@ Running `glyde` inside another Wayland desktop opens it in a window, for trying 
 
 No telemetry, no accounts of its own; signed updates; the AI only if you choose one. What Glyde
 sends where, what protects you, and how to report a problem privately: [SECURITY.md](SECURITY.md).
+Which parts are Glyde's own code and which proven programs do the sensitive work (passwords, the lock, updates):
+[How Glyde is built](HOW-IT-IS-BUILT.md).
 
 ## Licence
 
