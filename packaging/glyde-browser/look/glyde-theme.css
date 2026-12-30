@@ -84,6 +84,12 @@
 /* The bar on top: the selected tab carries the accent like a Glyde gear */
 #navigator-toolbox { background: var(--g-bg) !important; border-bottom: 1px solid var(--g-line) !important; }
 #TabsToolbar, #nav-bar, #PersonalToolbar { background: var(--g-bg) !important; color: var(--g-fg) !important; }
+/* Bookmarks row: room for the whole letters (Glyde's fonts sit high; Firefox gives the text a box
+   only as tall as the font and cuts the rest), a little air between the items */
+#PersonalToolbar { min-height: 34px !important; padding-block: 2px !important; align-items: center; }
+#PersonalToolbar .bookmark-item { padding-block: 2px !important; padding-inline: 7px !important; margin-inline: 1px !important; border-radius: 7px !important; }
+#PersonalToolbar .bookmark-item > .toolbarbutton-text { line-height: 1.45 !important; padding-block: 1px !important; margin-block: 0 !important; }
+#PersonalToolbar .bookmark-item:hover { background: color-mix(in srgb, var(--g-fg) 10%, transparent) !important; }
 .tab-background { border-radius: 8px !important; }
 .tabbrowser-tab[selected] .tab-background, .tabbrowser-tab[multiselected] .tab-background {
   background: var(--g-bg2) !important;
@@ -181,6 +187,33 @@ menuseparator, toolbarseparator { border-color: var(--g-line) !important; }
 .panel-header > h1, .panel-header > .panel-header-label { font-family: var(--g-display) !important; letter-spacing: 1px; font-weight: 500 !important; }
 #appMenu-fxa-status2, #appMenu-fxa-separator, #PanelUI-fxa, #appMenu-passwords-button + toolbarseparator:empty { }
 
+/* Bookmarks and history lists: the ≡ menu's Bookmarks and History pages (and its recently
+   closed tabs and windows), and the folders of the bookmarks row.
+   Wider so names fit, rows with room to breathe, icons apart from the words, a quiet heading */
+:is(#PanelUI-bookmarks, #PanelUI-history, #appMenu-library-recentlyClosedTabs, #appMenu-library-recentlyClosedWindows) { min-width: 25em !important; max-width: 30em !important; }
+:is(#PanelUI-bookmarks, #PanelUI-history, #appMenu-library-recentlyClosedTabs, #appMenu-library-recentlyClosedWindows) .subviewbutton {
+  min-height: 32px !important; padding-block: 5px !important; padding-inline: 10px !important;
+  margin-inline: 6px !important;
+}
+:is(#PanelUI-bookmarks, #PanelUI-history, #appMenu-library-recentlyClosedTabs, #appMenu-library-recentlyClosedWindows) .subviewbutton > .toolbarbutton-text { line-height: 1.4 !important; padding-inline-start: 0 !important; }
+:is(#panelMenu_bookmarksMenu, #appMenu_historyMenu, #appMenu-library-recentlyClosedTabs, #appMenu-library-recentlyClosedWindows) .subviewbutton > .toolbarbutton-icon,
+menupopup .bookmark-item > .menu-icon, menupopup .bookmark-item > .menu-iconic-left {
+  width: 16px !important; height: 16px !important; margin-inline-end: 11px !important; border-radius: 3px;
+}
+:is(#panelMenu_bookmarksMenu, #appMenu_historyMenu, #appMenu-library-recentlyClosedTabs, #appMenu-library-recentlyClosedWindows) .subviewbutton > .toolbarbutton-icon { margin-inline-start: 0 !important; }
+:is(#PanelUI-bookmarks, #PanelUI-history, #appMenu-library-recentlyClosedTabs, #appMenu-library-recentlyClosedWindows) .subview-subheader {
+  color: var(--g-accent) !important; opacity: .85; font-size: .78em !important; font-weight: 600 !important;
+  text-transform: uppercase; letter-spacing: .12em; padding: 12px 16px 6px !important; margin: 0 !important;
+}
+:is(#PanelUI-bookmarks, #PanelUI-history, #appMenu-library-recentlyClosedTabs, #appMenu-library-recentlyClosedWindows) toolbarseparator { margin: 6px 12px !important; }
+:is(#PanelUI-bookmarks, #PanelUI-history, #appMenu-library-recentlyClosedTabs, #appMenu-library-recentlyClosedWindows) .subviewbutton:focus-visible { outline: 1px solid color-mix(in srgb, var(--g-accent) 70%, transparent) !important; outline-offset: -1px !important; }
+menupopup .bookmark-item, menupopup[placespopup] > menuitem, menupopup[placespopup] > menu {
+  min-height: 30px !important; padding-block: 4px !important; padding-inline: 10px 14px !important;
+}
+menupopup .bookmark-item > .menu-text, menupopup .bookmark-item > label { line-height: 1.4 !important; }
+menupopup[placespopup] { max-width: 30em !important; }
+#PanelUI-history-sync-promo { display: none !important; }  /* "sync with a Mozilla account": Glyde has no account */
+
 /* Buttons in panels and dialogs */
 button.primary, .button-primary, button[default="true"], .panel-footer button.primary, moz-button[type="primary"] {
   background: var(--g-accent) !important; color: var(--g-accent-fg) !important; border-color: var(--g-accent) !important; border-radius: 8px !important;
@@ -264,7 +297,9 @@ html|a { color: var(--g-accent) !important; }
 @-moz-document url-prefix("about:preferences"), url-prefix("about:settings") {
 #fxaAccountDisabled, setting-group[groupid="accountDisabled"], setting-group[groupid="account"],
 setting-group[groupid="sync"], setting-group[groupid="backup"], setting-group[groupid="referrals"],
-#category-more-from-mozilla, #category-experimental { display: none !important; }
+#category-more-from-mozilla, #category-experimental,
+#category-sync { display: none !important; }  /* "Account and sync": Glyde has no Mozilla account */
+#warningSafeBrowsing moz-button#reset { display: none !important; }  /* turning it on is a key decision, not a reset */
 }
 
 /* The new-tab / home page: Glyde's start screen */

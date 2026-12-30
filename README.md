@@ -1,5 +1,7 @@
 <p align="center"><img src="look/logo/glyde-banner-wide.jpg" alt="Glyde OS: the night drive desktop. Arch-based Linux, cockpit desktop"></p>
 
+[![check](https://github.com/Glyde-Os/glyde-os/actions/workflows/check.yml/badge.svg)](https://github.com/Glyde-Os/glyde-os/actions/workflows/check.yml)
+
 # Glyde OS
 
 A light Linux desktop built like the cockpit of a car driving at night.
@@ -7,7 +9,7 @@ A light Linux desktop built like the cockpit of a car driving at night.
 Glyde has its own compositor, **Glyde Desktop** (Rust, [Smithay](https://github.com/Smithay/smithay)): no top bar, no
 window juggling. The app you use fills the windshield; one dash along the bottom holds everything else.
 
-- **Gears by name** — `1 Firefox  2 Files  +`: click one to shift. Hover for a live mirror, hold Super for every gear.
+- **Gears by name** — `1 Browser  2 Files  +`: click one to shift. Hover for a live mirror, hold Super for every gear.
 - **The drive line** (Super+Space) — one field for apps, files, quick math, settings, Wi-Fi and Bluetooth.
 - **The Living Road** — a live wallpaper: a night drive with a neon city, lamps, palms and weather, that follows your
   music and your messages. Moves only when it's seen; everything has an off switch.
@@ -21,7 +23,7 @@ window juggling. The app you use fills the windshield; one dash along the bottom
 Website: **https://glyde-os.github.io** · Video: **[what Glyde can do, 6 minutes on YouTube](https://www.youtube.com/watch?v=U_NiXVZbmic)**
 
 > **Status: early (0.1).** Used daily, installed fresh on real laptops and tested in virtual machines. Expect rough edges, and please
-> report what you find in [Issues](../../issues).
+> report what you find in [Issues](../../issues). Questions, ideas and screenshots are welcome in [Discussions](../../discussions).
 
 **Newest update: 0.1.23** (28 December 2026): Glyde Browser is now Glyde's own build of Firefox: faster, works on every site, uBlock Origin built in, Glyde's look, trip log, mirrors and AXEL. Already have Glyde? Get it from **Settings > Update**. Since then, a Glyde Browser update: the passenger seat (two pages side by side) is in its menu and has a button in the top bar. [Every change](CHANGELOG.md).
 
@@ -68,6 +70,8 @@ Running `glyde` inside another Wayland desktop opens it in a window, for trying 
 
 No telemetry, no accounts of its own; signed updates; the AI only if you choose one. What Glyde
 sends where, what protects you, and how to report a problem privately: [SECURITY.md](SECURITY.md).
+Which parts are Glyde's own code and which proven programs do the sensitive work (passwords, the lock, updates):
+[How Glyde is built](HOW-IT-IS-BUILT.md).
 
 ## Licence
 
