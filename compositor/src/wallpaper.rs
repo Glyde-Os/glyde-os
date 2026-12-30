@@ -329,6 +329,16 @@ impl Desk {
         if !matches!(self.config.wall(), Wall::Image(_)) || !crate::era::on() {
             crate::era::set_tint(None);
         }
+        // a picture that is gone (a period photo an update took away, a file moved): the road,
+        // for now; the setting stays, should the file come back
+        if let Wall::Image(p) = self.config.wall() {
+            if !p.is_file() {
+                tracing::info!("wallpaper {}: not there, the road instead", p.display());
+                if self.config.wallpaper == Wall::Image(p) {
+                    self.config.wallpaper = Wall::Live("drive".into());
+                }
+            }
+        }
         if let Wall::Image(p) = &self.config.wall() {
             let (p, size, tx) = (p.clone(), (self.pixels.w, self.pixels.h), self.wallpaper.tx.clone());
             std::thread::spawn(move || {
