@@ -3,7 +3,7 @@
 #   cd packaging/glyde-era-photos && makepkg
 # A new photo means a new pkgver (the date).
 pkgname=glyde-era-photos
-pkgver=2026.12.29
+pkgver=2026.12.30
 pkgrel=1
 pkgdesc="Glyde OS: the photos of the period themes"
 arch=(any)
