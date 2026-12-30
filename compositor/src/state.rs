@@ -111,8 +111,8 @@ pub struct Desk {
     pub notes: Vec<crate::notify::Note>,
     /// messages come in since the list was last looked at
     pub unread: usize,
-    /// our own D-Bus connection, when we serve notifications
-    pub bus: Option<zbus::blocking::Connection>,
+    /// to our notification server (its D-Bus connection runs on a thread of its own)
+    pub bus: Option<futures_channel::mpsc::UnboundedSender<crate::notify::Told>>,
     /// looks for files for the drive line (see files.rs)
     pub finder: crate::files::Finder,
     pub config: crate::config::Config,

@@ -50,28 +50,80 @@ impl Server {
     fn simulate_user_activity(&self) {}
 }
 
-/// Serve it (as the session only), on a thread of its own.
+/// Serve it (as the session only), on a thread of its own: zbus answers the calls while that
+/// thread waits in its block_on, for as long as Glyde runs.
 pub fn init(awake: Awake) {
+    use futures_util::StreamExt;
     std::thread::spawn(move || {
-        let served = (|| -> zbus::Result<()> {
-            let conn = zbus::blocking::connection::Builder::session()?
-                .name("org.freedesktop.ScreenSaver")?
-                .serve_at("/org/freedesktop/ScreenSaver", Server { awake: awake.clone(), next: 0 })?
-                .serve_at("/ScreenSaver", Server { awake: awake.clone(), next: 1 << 30 })?
-                .build()?;
-            let bus = zbus::blocking::fdo::DBusProxy::new(&conn)?;
-            for gone in bus.receive_name_owner_changed()? {
-                let args = gone.args()?;
+        let served = zbus::block_on(async {
+            let conn = zbus::connection::Builder::session()
+                .name("org.freedesktop.ScreenSaver")
+                .serve_at("/org/freedesktop/ScreenSaver", Server { awake: awake.clone(), next: 0 })
+                .serve_at("/ScreenSaver", Server { awake: awake.clone(), next: 1 << 30 })
+                .build()
+                .await?;
+            let bus = zbus::fdo::DBusProxy::new(&conn).await?;
+            let mut gone = bus.receive_name_owner_changed().await?;
+            while let Some(g) = gone.next().await {
+                let args = g.args()?;
                 if args.new_owner().is_none() {
                     if let Ok(mut w) = awake.wishes.lock() {
                         w.retain(|_, (who, _, _)| who != args.name().as_str());
                     }
                 }
             }
-            Ok(())
-        })();
+            Ok::<(), zbus::Error>(())
+        });
         if let Err(e) = served {
             tracing::warn!("stay awake: {e}");
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// On a bus of its own (dbus-run-session -- cargo test -- --ignored awake): a player asks to
+    /// keep the screen awake, takes it back; asks again and quits without a word, and is forgotten.
+    #[test]
+    #[ignore]
+    fn wishes_come_and_go() {
+        let awake = Awake::default();
+        init(awake.clone());
+        let wait_for = |want: bool| {
+            for _ in 0..100 {
+                if awake.wanted() == want {
+                    return;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            panic!("still wanted: {}", awake.wanted());
+        };
+        let player = || {
+            zbus::block_on(async {
+                for _ in 0..50 {
+                    if let Ok(c) = zbus::Connection::session().await {
+                        let p = zbus::Proxy::new(&c, "org.freedesktop.ScreenSaver", "/org/freedesktop/ScreenSaver", "org.freedesktop.ScreenSaver").await.unwrap();
+                        if let Ok(cookie) = p.call::<_, _, u32>("Inhibit", &("Film", "playing")).await {
+                            return (c, cookie);
+                        }
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
+                panic!("nobody keeps the screen awake");
+            })
+        };
+        let (c, cookie) = player();
+        wait_for(true);
+        zbus::block_on(async {
+            let p = zbus::Proxy::new(&c, "org.freedesktop.ScreenSaver", "/org/freedesktop/ScreenSaver", "org.freedesktop.ScreenSaver").await.unwrap();
+            p.call::<_, _, ()>("UnInhibit", &(cookie,)).await.unwrap();
+        });
+        wait_for(false);
+        let (c, _) = player();
+        wait_for(true);
+        drop(c);
+        wait_for(false);
+    }
 }

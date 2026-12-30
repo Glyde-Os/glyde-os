@@ -11,7 +11,7 @@ use smithay::reexports::calloop::{
     channel::{self, Event, Sender},
     EventLoop,
 };
-use zbus::{interface, object_server::SignalEmitter, zvariant::OwnedValue};
+use zbus::{interface, object_server::SignalEmitter, OwnedVariant};
 
 use crate::Desk;
 
@@ -86,7 +86,7 @@ impl Server {
         summary: String,
         body: String,
         actions: Vec<String>,
-        hints: HashMap<String, OwnedValue>,
+        hints: HashMap<String, OwnedVariant>,
         _expire_timeout: i32,
     ) -> u32 {
         let id = if replaces_id != 0 {
@@ -124,18 +124,62 @@ impl Server {
     async fn action_invoked(emitter: &SignalEmitter<'_>, id: u32, action_key: &str) -> zbus::Result<()>;
 }
 
+/// What Glyde tells the apps about their notifications, through the bus's thread.
+pub enum Told {
+    /// id, reason: 1 expired, 2 dismissed by the user, 3 closed by the app
+    Closed(u32, u32),
+    /// id: its "default" action, the note was clicked
+    Clicked(u32),
+}
+
+/// The server, on a thread of its own: zbus answers the apps' calls while that thread waits in
+/// its block_on, and the signals Glyde sends come to it through `told`.
 pub fn init(event_loop: &mut EventLoop<Desk>, state: &mut Desk) {
+    use futures_util::StreamExt;
     let (tx, rx) = channel::channel::<Msg>();
-    let conn = zbus::blocking::connection::Builder::session()
-        .and_then(|b| b.name("org.freedesktop.Notifications"))
-        .and_then(|b| b.serve_at(PATH, Server { tx, next: 0 }))
-        .and_then(|b| b.build());
-    match conn {
-        Ok(c) => {
-            tracing::info!("notifications: on the bus");
-            state.bus = Some(c);
+    let (told_tx, mut told) = futures_channel::mpsc::unbounded::<Told>();
+    let (up_tx, up) = std::sync::mpsc::channel::<Result<(), String>>();
+    std::thread::spawn(move || {
+        let ran = zbus::block_on(async {
+            let conn = zbus::connection::Builder::session()
+                .name("org.freedesktop.Notifications")
+                .serve_at(PATH, Server { tx, next: 0 })
+                .build()
+                .await;
+            let conn = match conn {
+                Ok(c) => {
+                    let _ = up_tx.send(Ok(()));
+                    c
+                }
+                Err(e) => {
+                    let _ = up_tx.send(Err(e.to_string()));
+                    return Ok(());
+                }
+            };
+            let emitter = SignalEmitter::new(&conn, PATH)?;
+            while let Some(t) = told.next().await {
+                let sent = match t {
+                    Told::Closed(id, reason) => Server::notification_closed(&emitter, id, reason).await,
+                    Told::Clicked(id) => Server::action_invoked(&emitter, id, "default").await,
+                };
+                if let Err(e) = sent {
+                    tracing::info!("notifications: {e}");
+                }
+            }
+            Ok::<(), zbus::Error>(())
+        });
+        if let Err(e) = ran {
+            tracing::warn!("notifications: {e}");
         }
-        Err(e) => return tracing::info!("notifications: left to the desktop around us ({e})"),
+    });
+    // (as before: whether the name is ours is known before the desktop goes on)
+    match up.recv_timeout(std::time::Duration::from_secs(5)) {
+        Ok(Ok(())) => {
+            tracing::info!("notifications: on the bus");
+            state.bus = Some(told_tx);
+        }
+        Ok(Err(e)) => return tracing::info!("notifications: left to the desktop around us ({e})"),
+        Err(_) => return tracing::info!("notifications: the bus did not answer"),
     }
     event_loop
         .handle()
@@ -179,9 +223,7 @@ impl Desk {
         }
         if before != self.notes.len() {
             self.needs_redraw = true;
-            self.signal(|e| {
-                let _ = zbus::block_on(Server::notification_closed(e, id, reason));
-            });
+            self.tell(Told::Closed(id, reason));
         }
     }
 
@@ -195,9 +237,7 @@ impl Desk {
             return;
         }
         if note.default_action {
-            self.signal(|e| {
-                let _ = zbus::block_on(Server::action_invoked(e, id, "default"));
-            });
+            self.tell(Told::Clicked(id));
         }
         let names = self.gear_names();
         let app = note.app.to_lowercase();
@@ -229,10 +269,9 @@ impl Desk {
         self.message.as_ref().filter(|m| std::time::Instant::now() < m.until).and_then(|m| m.note)
     }
 
-    fn signal(&self, f: impl FnOnce(&SignalEmitter<'_>)) {
-        let Some(conn) = &self.bus else { return };
-        if let Ok(e) = SignalEmitter::new(conn.inner(), PATH) {
-            f(&e);
+    fn tell(&self, t: Told) {
+        if let Some(bus) = &self.bus {
+            let _ = bus.unbounded_send(t);
         }
     }
 }

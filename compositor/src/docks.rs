@@ -7,14 +7,12 @@
 
 use std::sync::{
     atomic::{AtomicBool, Ordering::Relaxed},
-    mpsc, Arc, Mutex,
+    Arc, Mutex,
 };
 
 use smithay::reexports::calloop::channel::{self, Event, Sender};
-use zbus::{
-    blocking::{Connection, Proxy},
-    zvariant::OwnedObjectPath,
-};
+use futures_util::StreamExt;
+use zbus::{Connection, OwnedObjectPath, Proxy};
 
 use crate::Desk;
 
@@ -26,7 +24,7 @@ pub struct Docks {
     locked: Arc<AtomicBool>,
     tx: Sender<String>,
     /// tells the watcher to look again (after an unlock)
-    again: Mutex<Option<mpsc::Sender<()>>>,
+    again: Mutex<Option<futures_channel::mpsc::UnboundedSender<()>>>,
 }
 
 pub fn init(event_loop: &smithay::reexports::calloop::LoopHandle<'static, Desk>) -> Docks {
@@ -44,14 +42,14 @@ pub fn init(event_loop: &smithay::reexports::calloop::LoopHandle<'static, Desk>)
 impl Docks {
     /// As the session: watch for docks.
     pub fn start(&self) {
-        let (again_tx, again_rx) = mpsc::channel::<()>();
+        let (again_tx, again_rx) = futures_channel::mpsc::unbounded::<()>();
         if let Ok(mut a) = self.again.lock() {
             *a = Some(again_tx);
         }
         let (locked, tx) = (self.locked.clone(), self.tx.clone());
         let say: Say = Arc::new(move |s| drop(tx.send(s)));
         std::thread::spawn(move || {
-            if let Err(e) = watch(&locked, &say, again_rx) {
+            if let Err(e) = zbus::block_on(watch(&locked, &say, again_rx)) {
                 tracing::info!("docks: {e}");
             }
         });
@@ -62,7 +60,7 @@ impl Docks {
         self.locked.store(on, Relaxed);
         if !on {
             if let Some(a) = self.again.lock().ok().and_then(|a| a.clone()) {
-                let _ = a.send(());
+                let _ = a.unbounded_send(());
             }
         }
     }
@@ -71,50 +69,48 @@ impl Docks {
 /// How the watcher tells the person (the dash's message line).
 type Say = Arc<dyn Fn(String) + Send + Sync>;
 
-fn watch(locked: &Arc<AtomicBool>, tx: &Say, again: mpsc::Receiver<()>) -> zbus::Result<()> {
-    let c = Connection::system()?;
-    // bolt isn't installed, or this PC has no Thunderbolt: nothing to do
+/// On the docks' own thread, inside its block_on (the connection runs there): a look now, at
+/// every new device, and after every unlock.
+async fn watch(locked: &Arc<AtomicBool>, tx: &Say, again: futures_channel::mpsc::UnboundedReceiver<()>) -> zbus::Result<()> {
+    let c = Connection::system().await?;
     let names: Vec<String> = c
-        .call_method(Some("org.freedesktop.DBus"), "/org/freedesktop/DBus", Some("org.freedesktop.DBus"), "ListActivatableNames", &())?
+        .call_method(Some("org.freedesktop.DBus"), "/org/freedesktop/DBus", Some("org.freedesktop.DBus"), "ListActivatableNames", &())
+        .await?
         .body()
         .deserialize()?;
     if !names.iter().any(|n| n == BOLT) || !std::path::Path::new("/sys/bus/thunderbolt/devices").is_dir() {
         return Ok(());
     }
-    let manager = Proxy::new(&c, BOLT, "/org/freedesktop/bolt", MANAGER)?;
-    // what is plugged in already, then whatever comes, and again after each unlock
-    let told = Arc::new(Mutex::new(Vec::<String>::new()));
-    let _ = look(&c, &manager, locked, tx, &told);
-    {
-        let (c2, locked2, tx2, told2) = (c.clone(), locked.clone(), tx.clone(), told.clone());
-        std::thread::spawn(move || {
-            while again.recv().is_ok() {
-                if let Ok(m) = Proxy::new(&c2, BOLT, "/org/freedesktop/bolt", MANAGER) {
-                    let _ = look(&c2, &m, &locked2, &tx2, &told2);
-                }
-            }
-        });
+    let manager = Proxy::new(&c, BOLT, "/org/freedesktop/bolt", MANAGER).await?;
+    let told = Mutex::new(Vec::<String>::new());
+    let _ = look(&c, &manager, locked, tx, &told).await;
+    enum Why {
+        Added,
+        Unlocked,
     }
-    for _ in manager.receive_signal("DeviceAdded")? {
-        // (a moment for bolt to read the new device)
-        std::thread::sleep(std::time::Duration::from_millis(300));
-        let _ = look(&c, &manager, locked, tx, &told);
+    let added = manager.receive_signal("DeviceAdded").await?.map(|_| Why::Added);
+    let mut why = futures_util::stream::select(added, again.map(|()| Why::Unlocked));
+    while let Some(w) = why.next().await {
+        if let Why::Added = w {
+            // (bolt needs a moment before the new device can be asked about; nothing else waits
+            // on this thread)
+            std::thread::sleep(std::time::Duration::from_millis(300));
+        }
+        let _ = look(&c, &manager, locked, tx, &told).await;
     }
     Ok(())
 }
 
-/// Every device waiting to be let in: in, if the screen is unlocked.
-fn look(c: &Connection, manager: &Proxy, locked: &AtomicBool, tx: &Say, told: &Mutex<Vec<String>>) -> zbus::Result<()> {
-    let devices: Vec<OwnedObjectPath> = manager.call("ListDevices", &())?;
+async fn look(c: &Connection, manager: &Proxy<'_>, locked: &AtomicBool, tx: &Say, told: &Mutex<Vec<String>>) -> zbus::Result<()> {
+    let devices: Vec<OwnedObjectPath> = manager.call("ListDevices", &()).await?;
     for path in devices {
-        let d = Proxy::new(c, BOLT, path.as_str(), DEVICE)?;
-        let (kind, status): (String, String) = (d.get_property("Type")?, d.get_property("Status")?);
-        // "connected": there, but not let in yet ("authorized" once it is)
+        let d = Proxy::new(c, BOLT, path.as_str(), DEVICE).await?;
+        let (kind, status): (String, String) = (d.get_property("Type").await?, d.get_property("Status").await?);
         if kind != "peripheral" || status != "connected" {
             continue;
         }
-        let uid: String = d.get_property("Uid")?;
-        let name = device_name(d.get_property("Vendor").unwrap_or_default(), d.get_property("Name").unwrap_or_default());
+        let uid: String = d.get_property("Uid").await?;
+        let name = device_name(d.get_property("Vendor").await.unwrap_or_default(), d.get_property("Name").await.unwrap_or_default());
         if locked.load(Relaxed) {
             let mut t = told.lock().map_err(|_| zbus::Error::Failure("lock".into()))?;
             if !t.contains(&uid) {
@@ -123,12 +119,11 @@ fn look(c: &Connection, manager: &Proxy, locked: &AtomicBool, tx: &Say, told: &M
             }
             continue;
         }
-        let stored: bool = d.get_property("Stored").unwrap_or(false);
+        let stored: bool = d.get_property("Stored").await.unwrap_or(false);
         let done = if stored {
-            d.call::<_, _, ()>("Authorize", &("",))
+            d.call::<_, _, ()>("Authorize", &("",)).await
         } else {
-            // remembered from now on ("default": bolt's own choice, which lets it in by itself next time)
-            manager.call::<_, _, OwnedObjectPath>("EnrollDevice", &(uid.as_str(), "default", "")).map(|_| ())
+            manager.call::<_, _, OwnedObjectPath>("EnrollDevice", &(uid.as_str(), "default", "")).await.map(|_| ())
         };
         match done {
             Ok(()) => {
@@ -171,9 +166,9 @@ mod tests {
         let h = heard.clone();
         let say: Say = Arc::new(move |s| h.lock().unwrap().push(s));
         let locked = Arc::new(AtomicBool::new(false));
-        let (again_tx, again_rx) = mpsc::channel();
+        let (again_tx, again_rx) = futures_channel::mpsc::unbounded();
         let l = locked.clone();
-        std::thread::spawn(move || watch(&l, &say, again_rx).unwrap());
+        std::thread::spawn(move || zbus::block_on(watch(&l, &say, again_rx)).unwrap());
         let wait_for = |n: usize| {
             for _ in 0..100 {
                 if heard.lock().unwrap().len() >= n {
@@ -194,7 +189,7 @@ mod tests {
         assert_eq!(heard.lock().unwrap().len(), 2, "let in while locked");
         // unlocked: in it comes
         locked.store(false, Relaxed);
-        again_tx.send(()).unwrap();
+        again_tx.unbounded_send(()).unwrap();
         wait_for(3);
         assert_eq!(heard.lock().unwrap()[2], "Lenovo ThinkPad Dock is ready");
     }

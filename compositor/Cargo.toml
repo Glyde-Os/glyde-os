@@ -10,7 +10,10 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 fontdue = "0.9"
 libc = "0.2"
-zbus = "5"
+zbus = "6"
+# (zbus is async: its streams, and a channel to the threads its connections run on)
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+futures-channel = "0.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
