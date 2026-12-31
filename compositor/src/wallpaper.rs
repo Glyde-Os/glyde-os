@@ -324,7 +324,11 @@ impl Desk {
 
     /// Start showing the configured wallpaper (a picture loads in the background).
     pub fn load_wallpaper(&mut self) {
-        self.wallpaper.texture = None;
+        // a picture going to a picture (a theme change): the old one stays until the new one is
+        // read, so the calm lake never shows for a moment in between
+        if !matches!(self.config.wall(), Wall::Image(_)) {
+            self.wallpaper.texture = None;
+        }
         self.wallpaper.pending = None;
         if !matches!(self.config.wall(), Wall::Image(_)) || !crate::era::on() {
             crate::era::set_tint(None);
