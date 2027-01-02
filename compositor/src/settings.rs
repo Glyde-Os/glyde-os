@@ -343,7 +343,7 @@ impl Settings {
             THEME => ("Theme", "A drive through the years. The bar, the road, the letters, the apps and the lock screen change together."),
             WALLPAPER if crate::era::on() => ("Wallpaper", "This period's own: its road, or one of its photos. All the others are in Today's look."),
             WALLPAPER => ("Wallpaper", "Pictures from Pictures/Wallpapers, or a live one. Scroll for more."),
-            LOOK if crate::era::on() => ("Look", "This theme brings its own colours. The accent below is for Today's look (Settings > Theme)."),
+            LOOK if crate::era::on() => ("Look", "The accent colour lights the windows, the menus and the selection, in every theme."),
             LOOK => ("Look", "The accent colour lights the dash, the scanner light and the selection."),
             SOUND => ("Sound", "The wheel over VOL on the dash, and the volume keys, do the same."),
             NETWORK => ("Network", "Wi-Fi and Bluetooth; Super + N and Super + Shift + N open their lists too."),

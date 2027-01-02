@@ -128,8 +128,8 @@ def y1920():
     art(E, "drum", 20, 36, rect(1, 1, 18, 34, "url(#drum)", 1.5, f'stroke="{gold}" stroke-width=".7"'))
     art(E, "knob", 52, 60, circ(26, 25, 23, bz) + poly([pt(26, 25, 19 if i % 2 else 21.5, i * 9) for i in range(40)], "url(#bakek)") + txt(26, 58, "VOL", 9, gold, ui, "middle"))
     icons(E, gold, "#ff8a4c", lambda on: rect(3, 3, 28, 28, "#26150d", 3, f'stroke="{gold}" stroke-width="1"') if on else "")
-    art(E, "panel", 300, 300, stepped(1.5, 1.5, 297, 297, 11, "#0e1518", gold, 2.2) + stepped(8, 8, 284, 284, 11, "none", gold, .7), 2)
-    art(E, "panel_s", 80, 80, stepped(1, 1, 78, 78, 5, "#0e1518", gold, 1.8))
+    art(E, "panel", 300, 300, stepped(1.5, 1.5, 297, 297, 11, "#0f0f12", gold, 2.2) + stepped(8, 8, 284, 284, 11, "none", gold, .7), 2)
+    art(E, "panel_s", 80, 80, stepped(1, 1, 78, 78, 5, "#0f0f12", gold, 1.8))
 
 # ---- the sign that comes up on the road when driving through time: the next year, as signs were made then
 def sign(era):
@@ -242,7 +242,7 @@ def cab1920():
 def lock(era, sc):
     """The lock's picture: the road, and a panel in the middle for the time and the password."""
     x, y, w, h = W / 4 - 215, H / 2 - 160, 430, 300
-    ink, paper = {1900: ("#2c2418", "#0f0f12"), 1910: ("#1f4231", "#0f0f12"), 1920: ("#d9ae5f", "#0e1518")}[era]
+    ink, paper = {1900: ("#2c2418", "#0f0f12"), 1910: ("#1f4231", "#0f0f12"), 1920: ("#d9ae5f", "#0f0f12")}[era]
     p = rect(x + 4, y + 9, w, h, "#000", 8, 'opacity=".35" filter="url(#soft1)"')
     if era == 1920: p += stepped(x, y, w, h, 11, paper, ink, 2.2) + stepped(x + 7, y + 7, w - 14, h - 14, 11, "none", ink, .7)
     elif era == 1910: p += rect(x, y, w, h, paper, 6, f'stroke="{ink}" stroke-width="3"') + rect(x + 8, y + 8, w - 16, h - 16, "none", 3, 'stroke="#d9b763" stroke-width="1.6"')

@@ -67,20 +67,20 @@ def themed(css):
 
 
 THEME_CSS = {
+    # the windows look like Today's, in the user's accent; only the letters are the period's
     "1900": """
-window.glyde { border: 1px solid #2c2418; }
-.glyde headerbar { border-bottom: 4px double #b98a3a; min-height: 46px; box-shadow: none; }
-.glyde headerbar .title, .brand-small { font-size: 13pt; letter-spacing: 0; color: #d4923f; }
+.glyde headerbar { border-bottom: 3px double @A@; min-height: 46px; box-shadow: none; }
+.glyde headerbar .title, .brand-small { font-size: 13pt; letter-spacing: 0; color: @A@; }
 """,
     "1910": """
-.glyde headerbar, .glyde .main headerbar, .glyde .side headerbar { background: #1f4231; border-bottom: 3px solid #d9b763; min-height: 46px; box-shadow: inset 0 0 0 3px #1f4231, inset 0 0 0 4px #d9b763; }
-.glyde headerbar, .glyde headerbar label, .glyde headerbar image, .glyde headerbar button { color: #f5ecd6; }
-.glyde headerbar entry, .glyde headerbar entry text, .glyde headerbar entry image { color: #e8e4e0; }
-.glyde headerbar entry { background: #15151a; }
-.brand-small { font-size: 13pt; letter-spacing: 0; color: #f5ecd6; }
+.glyde headerbar { border-bottom: 3px solid @A@; min-height: 46px; box-shadow: none; }
+.brand-small { font-size: 13pt; letter-spacing: 1px; color: @A@; }
 """,
     "1920": """
-.glyde headerbar { border-bottom: 4px double #d9ae5f; min-height: 46px; box-shadow: none; }
+.glyde headerbar { border-bottom: 3px double @A@; min-height: 46px; box-shadow: none; }
+.brand-small { font-size: 12pt; letter-spacing: 2px; color: @A@; }
+""",
+}
 .brand-small { font-size: 12pt; letter-spacing: 2px; color: #d9ae5f; }
 window.glyde button, window.glyde entry, popover > contents, dialog.alert floating-sheet > sheet { border-radius: 0; }
 """,
