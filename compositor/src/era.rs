@@ -160,17 +160,19 @@ pub struct Look {
     pub brand: &'static str,
 }
 
+// 1900 and 1910 wear Today's dark windows and menus (the user: not light paper); only their bar,
+// dash, road, letters and photos are the period's. Their frames (panel, panel_s) are dark too.
 const LOOKS: [Look; 4] = [
     Look {
         bg: 0x060607, glass: 0x0f0f12, glass2: 0x15151a, rule: 0x23232a, amber: 0xffa01a, text: 0xe8e4e0, dim: 0xa7a19a, faint: 0x79736e, accent: None, light: false,
         tab_on: 0xe8e4e0, tab_off: 0xa7a19a, line: 0xe8e4e0, line_dim: 0x79736e, line_key: 0x79736e, dash_ink: 0x79736e, needle: 0, hands: 0, ui: "", brand: "",
     },
     Look {
-        bg: 0xd8c296, glass: 0xf8edd2, glass2: 0xeeddb2, rule: 0xcdb37c, amber: 0xa8560c, text: 0x2c2418, dim: 0x5f4e35, faint: 0x7b6747, accent: Some(0x8c2f1b), light: true,
+        bg: 0x060607, glass: 0x0f0f12, glass2: 0x15151a, rule: 0x23232a, amber: 0xffa01a, text: 0xe8e4e0, dim: 0xa7a19a, faint: 0x79736e, accent: Some(0xd4923f), light: false,
         tab_on: 0x8c2f1b, tab_off: 0x2c2418, line: 0x2c2418, line_dim: 0x7b6747, line_key: 0x8c2f1b, dash_ink: 0xf3d996, needle: 0x1d3f78, hands: 0x1d2f55, ui: "Elsie", brand: "Elsie Swash Caps",
     },
     Look {
-        bg: 0xd6cfb6, glass: 0xfaf4e4, glass2: 0xece4cc, rule: 0xcdbf9d, amber: 0x9c5a0a, text: 0x1d1a16, dim: 0x564c3b, faint: 0x75684f, accent: Some(0x1f5a3e), light: true,
+        bg: 0x060607, glass: 0x0f0f12, glass2: 0x15151a, rule: 0x23232a, amber: 0xffa01a, text: 0xe8e4e0, dim: 0xa7a19a, faint: 0x79736e, accent: Some(0x4fae7f), light: false,
         tab_on: 0x1f4231, tab_off: 0xe9d7ad, line: 0x1d1a16, line_dim: 0x75684f, line_key: 0x9e2f22, dash_ink: 0xe2c88e, needle: 0x9e2f22, hands: 0x1d1a16, ui: "Goudy Bookletter 1911", brand: "Federo",
     },
     Look {

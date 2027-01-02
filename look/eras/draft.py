@@ -278,13 +278,13 @@ FILES = (("Recipes", "folder", "12 items"), ("Road trip", "folder", "48 items"),
 def window(st):
     x, y, w, h = 64, 76, 620, 452; o = []
     if st == 1900:
-        ink, ui, br, red_ = "#2c2418", "Elsie", "ElsieSwash", "#8c2f1b"
-        o += [rect(x + 6, y + 10, w, h, "#000", 10, 'opacity=".35" filter="url(#soft1)"'), rect(x, y, w, h, "#f8edd2", 10, f'stroke="{ink}" stroke-width="3"'), rect(x + 8, y + 8, w - 16, h - 16, "none", 6, 'stroke="#b98a3a" stroke-width="1.6"')]
+        ink, ui, br, red_ = "#e8e4e0", "Elsie", "ElsieSwash", "#c4553a"
+        o += [rect(x + 6, y + 10, w, h, "#000", 10, 'opacity=".35" filter="url(#soft1)"'), rect(x, y, w, h, "#0f0f12", 10, 'stroke="#2c2418" stroke-width="3"'), rect(x + 8, y + 8, w - 16, h - 16, "none", 6, 'stroke="#b98a3a" stroke-width="1.6"')]
         for sx, sy, cx_, cy_ in ((1, 1, x, y), (-1, 1, x + w, y), (1, -1, x, y + h), (-1, -1, x + w, y + h)): o.append(f'<path transform="translate({cx_} {cy_}) scale({sx} {sy})" d="M12 78 C14 40 40 14 78 12 M12 60 C30 58 34 40 24 34 C16 32 16 44 24 42 M60 12 C58 30 40 34 34 24 C32 16 44 16 42 24" fill="none" stroke="{red_}" stroke-width="2.2"/>')
-        o += [txt(x + w / 2, y + 52, "Files", 34, red_, br, "middle"), line(x + 96, y + 66, x + w - 96, y + 66, ink, 1), circ(x + w / 2, y + 66, 4, red_)]; sel, lc, row, sub = "#eccf8f", "#cdb37c", ink, "#7b6747"; names = ui
+        o += [txt(x + w / 2, y + 52, "Files", 34, red_, br, "middle"), line(x + 96, y + 66, x + w - 96, y + 66, "#b98a3a", 1), circ(x + w / 2, y + 66, 4, red_)]; sel, lc, row, sub = "#2a2114", "#23232a", ink, "#a7a19a"; names = ui
     elif st == 1910:
-        ink, ui, br, red_ = "#1d1a16", "Goudy", "Federo", "#9e2f22"
-        o += [rect(x + 6, y + 10, w, h, "#000", 5, 'opacity=".35" filter="url(#soft1)"'), rect(x, y, w, h, "#faf4e4", 5, 'stroke="#1f4231" stroke-width="2"'), rect(x, y, w, 60, "#1f4231", 5), rect(x, y + 56, w, 8, "#faf4e4"), line(x, y + 57, x + w, y + 57, "#d9b763", 3), rect(x + 6, y + 6, w - 12, 45, "none", 3, 'stroke="#d9b763" stroke-width="1"'), txt(x + 24, y + 38, "Files", 27, "#f5ecd6", br), txt(x + w - 24, y + 36, "Home", 17, "#e2c88e", ui, "end")]; sel, lc, row, sub = "#e3e5cc", "#d8ccb0", ink, "#75684f"; names = ui
+        ink, ui, br, red_ = "#e8e4e0", "Goudy", "Federo", "#4fae7f"
+        o += [rect(x + 6, y + 10, w, h, "#000", 5, 'opacity=".35" filter="url(#soft1)"'), rect(x, y, w, h, "#0f0f12", 5, 'stroke="#1f4231" stroke-width="2"'), rect(x, y, w, 60, "#1f4231", 5), rect(x, y + 56, w, 8, "#0f0f12"), line(x, y + 57, x + w, y + 57, "#d9b763", 3), rect(x + 6, y + 6, w - 12, 45, "none", 3, 'stroke="#d9b763" stroke-width="1"'), txt(x + 24, y + 38, "Files", 27, "#f5ecd6", br), txt(x + w - 24, y + 36, "Home", 17, "#e2c88e", ui, "end")]; sel, lc, row, sub = "#15291f", "#23232a", ink, "#a7a19a"; names = ui
     else:
         ink, ui, br, red_ = "#f2e6c8", "Josefin", "Limelight", "#d9ae5f"
         o += [rect(x + 6, y + 12, w, h, "#000", 0, 'opacity=".5" filter="url(#soft1)"'), poly([(x + 22, y), (x + w - 22, y), (x + w - 22, y + 11), (x + w - 11, y + 11), (x + w - 11, y + 22), (x + w, y + 22), (x + w, y + h - 22), (x + w - 11, y + h - 22), (x + w - 11, y + h - 11), (x + w - 22, y + h - 11), (x + w - 22, y + h), (x + 22, y + h), (x + 22, y + h - 11), (x + 11, y + h - 11), (x + 11, y + h - 22), (x, y + h - 22), (x, y + 22), (x + 11, y + 22), (x + 11, y + 11), (x + 22, y + 11)], "#0e1518", 'stroke="#d9ae5f" stroke-width="2.2"')]

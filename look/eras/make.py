@@ -76,8 +76,8 @@ def y1900():
     icons(E, "#3a2208", "#8c2f1b", lambda on: circ(17, 17.6, 15, "#000", 'opacity=".4"') + circ(17, 16.6, 15, "url(#brass)", 'stroke="#2d1a06" stroke-width="1"') + (circ(17, 16.6, 12, "#fbf1d8") if on else ""))
     # a page's frame: paper, two lines, whiplash corners
     w = window(1900); i = w.index('<rect x="64.0"'); j = w.index("<text"); p = w[i:j]
-    art(E, "panel", 300, 300, rect(1.5, 1.5, 297, 297, "#f8edd2", 10, f'stroke="{ink}" stroke-width="3"') + rect(8, 8, 284, 284, "none", 6, 'stroke="#b98a3a" stroke-width="1.6"') + "".join(re.sub(r"translate\([^)]*\)", f"translate({a} {b})", m) for m, a, b in zip(re.findall(r'<path transform="translate[^>]*/>', p), (0, 300, 0, 300), (0, 0, 300, 300))), 2)
-    art(E, "panel_s", 80, 80, rect(1, 1, 78, 78, "#f8edd2", 8, f'stroke="{ink}" stroke-width="2"') + rect(4.5, 4.5, 71, 71, "none", 5, 'stroke="#b98a3a" stroke-width="1.2"'))
+    art(E, "panel", 300, 300, rect(1.5, 1.5, 297, 297, "#0f0f12", 10, f'stroke="{ink}" stroke-width="3"') + rect(8, 8, 284, 284, "none", 6, 'stroke="#b98a3a" stroke-width="1.6"') + "".join(re.sub(r"translate\([^)]*\)", f"translate({a} {b})", m) for m, a, b in zip(re.findall(r'<path transform="translate[^>]*/>', p), (0, 300, 0, 300), (0, 0, 300, 300))), 2)
+    art(E, "panel_s", 80, 80, rect(1, 1, 78, 78, "#0f0f12", 8, f'stroke="{ink}" stroke-width="2"') + rect(4.5, 4.5, 71, 71, "none", 5, 'stroke="#b98a3a" stroke-width="1.2"'))
 
 def y1910():
     E, ink = 1910, "#1d1a16"; R = random.Random(4); dots = rect(0, 0, W, H, "url(#dots)", 0, 'opacity=".16"') + rect(0, 0, W, H, "#e8c98e", 0, 'opacity=".10"')
@@ -105,8 +105,8 @@ def y1910():
     for n in ("NET", "BAT"): art(E, n.lower(), 64, 64, face(32, 31, 30, 0, n, en, ink, ink, br, a0=-160, a1=-20))
     qx, qy = 43, 50; art(E, "quad", 86, 66, f'<path d="M{qx-26} {qy-8} A34 34 0 0 1 {qx+26} {qy-8}" fill="none" stroke="url(#brass)" stroke-width="9"/>' + "".join(line(*pt(qx, qy, 30, -160 + i * 14), *pt(qx, qy, 35, -160 + i * 14), "#4a3410", 1.2) for i in range(11)) + txt(qx, qy + 14.5, "VOL", 8.5, "#e2c88e", br, "middle"))
     icons(E, "#e2c88e", "#ff9a6a", lambda on: circ(17, 17, 15, "url(#brass)") + circ(17, 17, 12.2, "#5a2a1c" if on else "#17130f"))
-    art(E, "panel", 300, 300, rect(1, 1, 298, 298, "#faf4e4", 5, 'stroke="#1f4231" stroke-width="2"') + rect(6, 6, 288, 288, "none", 3, 'stroke="#d9b763" stroke-width="1.6"') + rect(10, 10, 280, 280, "none", 2, 'stroke="#1f4231" stroke-width="1"'), 2)
-    art(E, "panel_s", 80, 80, rect(1, 1, 78, 78, "#faf4e4", 4, 'stroke="#1f4231" stroke-width="2"') + rect(4.5, 4.5, 71, 71, "none", 2, 'stroke="#d9b763" stroke-width="1.4"'))
+    art(E, "panel", 300, 300, rect(1, 1, 298, 298, "#0f0f12", 5, 'stroke="#1f4231" stroke-width="2"') + rect(6, 6, 288, 288, "none", 3, 'stroke="#d9b763" stroke-width="1.6"') + rect(10, 10, 280, 280, "none", 2, 'stroke="#1f4231" stroke-width="1"'), 2)
+    art(E, "panel_s", 80, 80, rect(1, 1, 78, 78, "#0f0f12", 4, 'stroke="#1f4231" stroke-width="2"') + rect(4.5, 4.5, 71, 71, "none", 2, 'stroke="#d9b763" stroke-width="1.4"'))
 
 def stepped(x, y, w, h, s, fill, gold, sw):
     a, b, c, e = x, y, x + w, y + h; t = s * 2
@@ -242,7 +242,7 @@ def cab1920():
 def lock(era, sc):
     """The lock's picture: the road, and a panel in the middle for the time and the password."""
     x, y, w, h = W / 4 - 215, H / 2 - 160, 430, 300
-    ink, paper = {1900: ("#2c2418", "#f8edd2"), 1910: ("#1f4231", "#faf4e4"), 1920: ("#d9ae5f", "#0e1518")}[era]
+    ink, paper = {1900: ("#2c2418", "#0f0f12"), 1910: ("#1f4231", "#0f0f12"), 1920: ("#d9ae5f", "#0e1518")}[era]
     p = rect(x + 4, y + 9, w, h, "#000", 8, 'opacity=".35" filter="url(#soft1)"')
     if era == 1920: p += stepped(x, y, w, h, 11, paper, ink, 2.2) + stepped(x + 7, y + 7, w - 14, h - 14, 11, "none", ink, .7)
     elif era == 1910: p += rect(x, y, w, h, paper, 6, f'stroke="{ink}" stroke-width="3"') + rect(x + 8, y + 8, w - 16, h - 16, "none", 3, 'stroke="#d9b763" stroke-width="1.6"')

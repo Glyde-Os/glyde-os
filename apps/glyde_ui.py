@@ -69,14 +69,14 @@ def themed(css):
 THEME_CSS = {
     "1900": """
 window.glyde { border: 1px solid #2c2418; }
-.glyde headerbar { border-bottom: 4px double #8c2f1b; min-height: 46px; box-shadow: none; }
-.glyde headerbar .title, .brand-small { font-size: 13pt; letter-spacing: 0; color: #8c2f1b; }
+.glyde headerbar { border-bottom: 4px double #b98a3a; min-height: 46px; box-shadow: none; }
+.glyde headerbar .title, .brand-small { font-size: 13pt; letter-spacing: 0; color: #d4923f; }
 """,
     "1910": """
 .glyde headerbar, .glyde .main headerbar, .glyde .side headerbar { background: #1f4231; border-bottom: 3px solid #d9b763; min-height: 46px; box-shadow: inset 0 0 0 3px #1f4231, inset 0 0 0 4px #d9b763; }
 .glyde headerbar, .glyde headerbar label, .glyde headerbar image, .glyde headerbar button { color: #f5ecd6; }
-.glyde headerbar entry, .glyde headerbar entry text, .glyde headerbar entry image { color: #1d1a16; }
-.glyde headerbar entry { background: #faf4e4; }
+.glyde headerbar entry, .glyde headerbar entry text, .glyde headerbar entry image { color: #e8e4e0; }
+.glyde headerbar entry { background: #15151a; }
 .brand-small { font-size: 13pt; letter-spacing: 0; color: #f5ecd6; }
 """,
     "1920": """
