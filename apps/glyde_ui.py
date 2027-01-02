@@ -81,10 +81,6 @@ THEME_CSS = {
 .brand-small { font-size: 12pt; letter-spacing: 2px; color: @A@; }
 """,
 }
-.brand-small { font-size: 12pt; letter-spacing: 2px; color: #d9ae5f; }
-window.glyde button, window.glyde entry, popover > contents, dialog.alert floating-sheet > sheet { border-radius: 0; }
-""",
-}
 
 
 def _wear():
