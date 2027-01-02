@@ -13,6 +13,7 @@ Found a problem? Tell us in [Issues](../../issues).
 - **Safer:** libraries with known security holes were updated, and every change to Glyde is now built and tested on a clean Arch, with every library checked against the list of known security holes.
 - Changing the theme no longer flashes the calm lake picture in between.
 - The period photos come in their own package, glyde-era-photos, which the update brings by itself.
+- **Fixed the same day:** an update published on the afternoon of 2 January stopped Glyde's file chooser, password window and own apps from starting, so attaching a file in the browser (Gmail, Claude and others) did nothing. The update after it fixes this. If you installed that update and no password window appears when you update, open a terminal and run `sudo pacman -Syu` instead, then log out and back in. The 0.1.24 ISO was never affected.
 
 ## Glyde Browser update (29 December 2026)
 - **The bookmarks row shows whole names.** The tops of letters, and marks like the one in Õ, were cut off; the row is a little taller now, with a bit of room around each bookmark. Ctrl+Shift+B shows or hides the row.
