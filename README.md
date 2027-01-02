@@ -25,7 +25,7 @@ Website: **https://glyde-os.github.io** · Video: **[what Glyde can do, 6 minute
 > **Status: early (0.1).** Used daily, installed fresh on real laptops and tested in virtual machines. Expect rough edges, and please
 > report what you find in [Issues](../../issues). Questions, ideas and screenshots are welcome in [Discussions](../../discussions).
 
-**Newest update: 0.1.23** (28 December 2026): Glyde Browser is now Glyde's own build of Firefox: faster, works on every site, uBlock Origin built in, Glyde's look, trip log, mirrors and AXEL. Already have Glyde? Get it from **Settings > Update**. Since then, a Glyde Browser update: the passenger seat (two pages side by side) is in its menu and has a button in the top bar. [Every change](CHANGELOG.md).
+**Newest update: 0.1.24** (2 January 2027): Drive through time. Three period themes, 1900, 1910 and 1920, each with its own dashboard, living road and 5 photos of its time; the bar takes its colours from the photo, and the apps, Glyde Browser and the login screen follow your theme. Already have Glyde? Get it from **Settings > Update**. [Every change](CHANGELOG.md).
 
 ## What it needs
 

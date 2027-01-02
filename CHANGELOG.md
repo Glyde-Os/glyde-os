@@ -3,6 +3,17 @@
 Installed Glyde gets these through **Settings → Update**; log out and back in afterwards.
 Found a problem? Tell us in [Issues](../../issues).
 
+## 0.1.24 (2 January 2027)
+- **Drive through time: three period themes.** Next to Today there are now **1900**, **1910** and **1920**, in Settings > Theme. Each has its own car dashboard, bar, letters and colours: wood and brass for 1900, black lacquer with white dials for 1910, black and gold for 1920. The apps, Glyde Browser and the login screen all follow the theme you pick.
+- **A living road and real photos for every period.** Each period has its own drawn road and 5 photos of its time (15 in all). Super+W goes round the period's own road and photos; Today still has all your wallpapers.
+- **The bar takes its colours from the photo.** Pick a period photo and the bar, the lamps and the dials take on its colours. The photo itself is never changed.
+- **The login screen wears your theme** from the moment the computer starts.
+- **The Living Road has a new sun by day:** a striped synthwave sun, yellow above and pink below. The moon stays as it was.
+- **Wi-Fi, Bluetooth, docks, notifications, the music keys and keep-awake** now run on the newer version of the library Glyde uses to talk to them (zbus 6). Nothing changes for you; it's a base for what comes next.
+- **Safer:** libraries with known security holes were updated, and every change to Glyde is now built and tested on a clean Arch, with every library checked against the list of known security holes.
+- Changing the theme no longer flashes the calm lake picture in between.
+- The period photos come in their own package, glyde-era-photos, which the update brings by itself.
+
 ## Glyde Browser update (29 December 2026)
 - **The bookmarks row shows whole names.** The tops of letters, and marks like the one in Õ, were cut off; the row is a little taller now, with a bit of room around each bookmark. Ctrl+Shift+B shows or hides the row.
 - **Tidier bookmark lists.** The Bookmarks page in the ≡ menu is wider, so names fit; rows have room and icons sit apart from the names; "Recent bookmarks" is a quiet heading. The » list at the end of the bookmarks row and its folders are spaced the same way.

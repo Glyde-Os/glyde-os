@@ -3,7 +3,7 @@
 #   cd packaging/glyde && makepkg -s
 # The ISO (iso/build.sh) builds it into its own package repository.
 pkgname=glyde
-pkgver=0.1.23.r187.f5fff28
+pkgver=0.1.24.r210.cb3842d
 pkgrel=1
 pkgdesc="Glyde OS: a desktop built like the cockpit of a car driving at night, with AXEL"
 arch=(x86_64)
@@ -48,7 +48,7 @@ pkgver() {
     # (the public history began again on 2026-12-06, after r97: counting from 100 keeps every update
     # newer than what was installed before, so pacman takes it)
     # (0.1.1.rN sorts after 0.1.rN: pacman counts a number newer than a letter)
-    printf "0.1.23.r%s.%s" "$(($(git rev-list --count HEAD) + 100))" "$(git rev-parse --short HEAD)"
+    printf "0.1.24.r%s.%s" "$(($(git rev-list --count HEAD) + 100))" "$(git rev-parse --short HEAD)"
 }
 
 build() {
