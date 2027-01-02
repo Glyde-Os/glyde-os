@@ -354,7 +354,8 @@ fn find(name: &str) -> Option<&'static (&'static str, f32, &'static [u8])> {
 /// The picture, shrunk to w by h pixels, its colours multiplied by its cover (as the chip wants them).
 fn pixels(name: &str, w: i32, h: i32) -> Option<Vec<u8>> {
     let mut img = image::load_from_memory(find(name)?.2).ok()?.to_rgba8();
-    let t = tint();
+    // the photo's colours are for the bar and the dash; the themes' previews keep their own
+    let t = tint().filter(|_| !name.ends_with("/card"));
     for p in img.pixels_mut() {
         if let Some((t, _)) = &t {
             tinted(&mut p.0, t);
